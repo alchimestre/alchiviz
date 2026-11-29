@@ -68,7 +68,6 @@ const state = {
   animated: defaultSliders(),
   fold: options.fold,
   commands: new Set(),
-  blurb: { kind: "stage", name: "fold" },
   uiHidden: false,
   elapsed: 0,
   base: null,
@@ -209,7 +208,7 @@ function panelPixels(frame, width, height) {
   context.clearRect(0, 0, width, height);
   if (!state.uiHidden) {
     ui.begin(context);
-    drawPanel(ui, app, width, height);
+    drawPanel(ui, app, width);
   }
   return context.getImageData(0, 0, width, height).data;
 }

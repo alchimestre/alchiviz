@@ -18,7 +18,6 @@ const TEXT_INSET = 4;
 const BORDER_WIDTH = 1;
 const BOX_SIZE = 12;
 const HANDLE_WIDTH = 6;
-const LINE_HEIGHT = 17;
 
 export const inside = (rect, point) =>
   point.x >= rect.x && point.x < rect.x + rect.w && point.y >= rect.y && point.y < rect.y + rect.h;
@@ -122,20 +121,5 @@ export class Ui {
       this.context.fillRect(rect.x + (rect.w - HANDLE_WIDTH) * at, rect.y, HANDLE_WIDTH, rect.h);
     }
     return moved;
-  }
-
-  // Word-wrapped text from (x, y) within `width`; returns the height used.
-  paragraph(text, x, y, width, colour = COLOURS.ink) {
-    let line = "";
-    let row = 0;
-    for (const word of text.split(" ")) {
-      const candidate = line ? `${line} ${word}` : word;
-      if (line && this.context.measureText(candidate).width > width) {
-        this.text(line, x, y + row++ * LINE_HEIGHT + LINE_HEIGHT / 2, colour);
-        line = word;
-      } else line = candidate;
-    }
-    this.text(line, x, y + row * LINE_HEIGHT + LINE_HEIGHT / 2, colour);
-    return (row + 1) * LINE_HEIGHT;
   }
 }

@@ -51,7 +51,7 @@ npm test
 | `src/main.js` | arguments, window loop, events, vgpu draw and readback |
 | `src/capture.js` | recording device selection and sample pull |
 | `src/ui.js`, `src/panel.js` | Canvas2D widgets and the panels drawn over the fold |
-| `src/blurbs.js` | stage list and help text |
+| `src/stages.js` | stage list and which knobs and stages are available |
 | `src/midi.js` | midi.conf, bindings, learn, controller lights |
 | `src/signal.js` | sample ring, band split, gain control, levels |
 | `src/wave.js` | the terrain, rasterised into an RGBA buffer |

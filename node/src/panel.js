@@ -1,6 +1,6 @@
 // The panels drawn over the frame: the input pane on the left, the stage
-// toggles on the right, the blurb along the bottom, and the midi menu.
-import { STAGES, blurbText, knobAvailable, stageAvailable } from "./blurbs.js";
+// toggles on the right, and the midi menu.
+import { STAGES, knobAvailable, stageAvailable } from "./stages.js";
 import { FOLDS, PARAMETERS, fraction, trackValue, tracks } from "./fold.js";
 import { TARGET_COLUMNS, isContinuous, signatureLabel, targetName } from "./midi.js";
 import { clamp } from "./signal.js";
@@ -23,7 +23,6 @@ const VALUE_W = 38;
 const DROPDOWN_W = 300;
 const STAGE_W = 130;
 const LAW_W = 100;
-const BLURB_H = 58;
 const MENU_BUTTON = { w: 44, h: 20 };
 const COLOUR_CELLS = 32;
 const HANDLE_W = 3;
@@ -39,17 +38,18 @@ const INPUT_W = PAD_X * 2 + LABEL_W + SLIDER_W + TICK_W + VALUE_W + GAP * 3;
 const PANES_Y = MARGIN + MENU_BUTTON.h + GAP;
 const LAWS = Object.keys(FOLDS);
 
-export function drawPanel(ui, app, width, height) {
+export function drawPanel(ui, app, width) {
   const menuButton = { x: MARGIN, y: MARGIN, ...MENU_BUTTON };
-  if (ui.button(menuButton, "midi")) ui.open("midi", midiMenuRect());
+  if (ui.button(menuButton, "midi")) ui.open("midi", midiMenuRect(width));
   inputPane(ui, app, MARGIN, PANES_Y);
   stagePane(ui, app, width - MARGIN, PANES_Y);
-  blurb(ui, app, width, height);
-
   ui.layer = "overlay";
   if (ui.isOpen("device")) deviceList(ui, app);
   if (ui.isOpen("law")) lawList(ui, app);
-  if (ui.isOpen("midi")) midiMenu(ui, app.midi, ui.overlay.rect);
+  if (ui.isOpen("midi")) {
+    ui.overlay.rect = midiMenuRect(width);
+    midiMenu(ui, app.midi, ui.overlay.rect, width);
+  }
 }
 
 function inputPane(ui, app, x, y) {
@@ -83,7 +83,6 @@ function parameterRow(ui, state, knob, x, y) {
 
 // A label, a slider and, for every knob but the master, its wander tick and live value.
 function sliderRow(ui, state, knob, x, y, position) {
-  if (ui.hovered({ x, y, w: INPUT_W - PAD_X * 2, h: ROW })) state.blurb = { kind: "knob", name: knob };
   const available = knobAvailable(knob, state.toggles);
   ui.text(knob, x, y + ROW / 2, available ? COLOURS.ink : COLOURS.muted);
   const track = { x: x + LABEL_W + GAP, y: y + (ROW - SLIDER_H) / 2, w: SLIDER_W, h: SLIDER_H };
@@ -109,7 +108,6 @@ function colourBar(ui, rect, position) {
 
 function wanderTick(ui, state, knob, x, y, available) {
   const tick = { x, y, w: TICK_W, h: ROW };
-  if (ui.hovered(tick)) state.blurb = { kind: "knob", name: "wander" };
   const on = state.wandering.has(knob);
   if (ui.checkbox(tick, on, null, available)) on ? state.wandering.delete(knob) : state.wandering.add(knob);
   const value = state.animated[knob];
@@ -126,7 +124,6 @@ function stagePane(ui, app, right, y) {
   ui.text("stages", left, y + PAD_Y + TITLE / 2, COLOURS.muted);
   STAGES.forEach((stage, index) => {
     const top = y + PAD_Y + TITLE + index * ROW;
-    if (ui.hovered({ x: left, y: top, w: width - PAD_X * 2, h: ROW })) state.blurb = { kind: "stage", name: stage };
     const box = { x: left, y: top, w: STAGE_W, h: ROW };
     if (ui.checkbox(box, state.toggles[stage], stage, stageAvailable(stage, state.toggles))) state.toggles[stage] = !state.toggles[stage];
     if (stage === "fold") foldPicker(ui, state, left + STAGE_W, top);
@@ -142,13 +139,6 @@ function foldPicker(ui, state, x, y) {
   if (ui.button(picker, state.fold)) ui.open("law", listRect(picker, LAWS.length));
 }
 
-function blurb(ui, app, width, height) {
-  const rect = { x: MARGIN, y: height - MARGIN - BLURB_H, w: width - MARGIN * 2, h: BLURB_H };
-  ui.box(rect, COLOURS.panel);
-  const subject = app.state.blurb;
-  ui.paragraph(`${subject.name}: ${blurbText(subject)}`, rect.x + PAD_X, rect.y + GAP, rect.w - PAD_X * 2);
-}
-
 const listRect = (anchor, count) => ({ x: anchor.x, y: anchor.y + anchor.h, w: anchor.w, h: count * ITEM });
 
 function deviceList(ui, app) {
@@ -158,33 +148,42 @@ function deviceList(ui, app) {
 
 function lawList(ui, app) {
   const { state } = app;
-  const picked = pickFromList(ui, ui.overlay.rect, LAWS, LAWS.indexOf(state.fold), (index) => {
-    state.blurb = { kind: "law", name: LAWS[index] };
-  });
+  const picked = pickFromList(ui, ui.overlay.rect, LAWS, LAWS.indexOf(state.fold));
   if (picked >= 0) state.fold = LAWS[picked];
 }
 
 // Returns the clicked index, or -1; a pick closes the list.
-function pickFromList(ui, rect, items, selected, onHover = () => {}) {
+function pickFromList(ui, rect, items, selected) {
   ui.box(rect, COLOURS.panel);
   let picked = -1;
   items.forEach((item, index) => {
     const row = { x: rect.x, y: rect.y + index * ITEM, w: rect.w, h: ITEM };
-    if (ui.hovered(row)) onHover(index);
     if (ui.button(row, item, index === selected ? COLOURS.fill : COLOURS.ink)) picked = index;
   });
   if (picked >= 0) ui.overlay = null;
   return picked;
 }
 
-function midiMenuRect() {
-  const tallest = Math.max(...TARGET_COLUMNS.map(([, targets]) => targets.length));
-  const height = PAD_Y * 2 + LINE * (MENU_LINES + 1) + tallest * ROW;
-  return { x: MARGIN, y: MARGIN + MENU_BUTTON.h, w: PAD_X * 2 + COLUMN_W * TARGET_COLUMNS.length, h: height };
+// The target columns wrap into as many rows as the window width needs.
+function midiLayout(width) {
+  const room = width - MARGIN * 2 - PAD_X * 2;
+  const perRow = clamp(Math.floor(room / COLUMN_W), 1, TARGET_COLUMNS.length);
+  const rows = [];
+  for (let at = 0; at < TARGET_COLUMNS.length; at += perRow) rows.push(TARGET_COLUMNS.slice(at, at + perRow));
+  return { perRow, rows };
+}
+
+const blockHeight = (row) => LINE + Math.max(...row.map(([, targets]) => targets.length)) * ROW;
+
+function midiMenuRect(width) {
+  const { perRow, rows } = midiLayout(width);
+  const columns = rows.reduce((sum, row) => sum + blockHeight(row), 0);
+  const height = PAD_Y * 2 + LINE * MENU_LINES + columns;
+  return { x: MARGIN, y: MARGIN + MENU_BUTTON.h, w: PAD_X * 2 + COLUMN_W * perRow, h: height };
 }
 
 // Every mappable control and what drives it. Clicking a name arms it; the next control that moves takes it.
-function midiMenu(ui, midi, rect) {
+function midiMenu(ui, midi, rect, width) {
   ui.box(rect, COLOURS.panel);
   const left = rect.x + PAD_X;
   let top = rect.y + PAD_Y;
@@ -193,11 +192,14 @@ function midiMenu(ui, midi, rect) {
     top += LINE;
   }
   top = rect.y + PAD_Y + LINE * MENU_LINES;
-  TARGET_COLUMNS.forEach(([title, targets], column) => {
-    const x = left + column * COLUMN_W;
-    ui.text(title, x, top + LINE / 2, COLOURS.muted);
-    targets.forEach((target, index) => midiRow(ui, midi, target, x, top + LINE + index * ROW));
-  });
+  for (const row of midiLayout(width).rows) {
+    row.forEach(([title, targets], column) => {
+      const x = left + column * COLUMN_W;
+      ui.text(title, x, top + LINE / 2, COLOURS.muted);
+      targets.forEach((target, index) => midiRow(ui, midi, target, x, top + LINE + index * ROW));
+    });
+    top += blockHeight(row);
+  }
 }
 
 function midiStatusLines(midi) {

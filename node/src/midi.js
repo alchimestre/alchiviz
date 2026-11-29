@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { FOLDS, PARAMETERS, trackValue, tracks } from "./fold.js";
-import { STAGES } from "./blurbs.js";
+import { STAGES } from "./stages.js";
 
 export const PRESS_GAP_MS = 250;
 export const LIGHTS_SETTLE_MS = 120;
