@@ -1,13 +1,11 @@
 // The fold's clock, mood, slider tracks, wander and the uniforms the shader runs on.
 import { clamp, smoothstep01, type Levels } from "./signal.ts";
-import { CENTRES, CYCLE_SECONDS } from "./mandelbrot.ts";
 
-export const FOLDS = { tunnel: 1, rings: 2, mandelbrot: 3 };
+export const FOLDS = { tunnel: 1, rings: 2 };
 export type FoldName = keyof typeof FOLDS;
 
 const RINGS_DEFAULT = 1.375;
 const KICK_PUSH = 0.8;
-const MANDELBROT_KICK_PUSH = 0.04;
 const RING_PUSH = 1.1;
 const WINDOW_PUMP = 0.12;
 const PACE_LOW_GAIN = 1.4;
@@ -22,10 +20,6 @@ const MOOD_FLIP_PERIOD = 6.5;
 const MOOD_PHASE = 0.7;
 const PHASE_SPACING = 71.3;
 const MAXIMUM_EXCURSION = 0.5;
-const ROUTE_SECONDS = CYCLE_SECONDS * CENTRES.length;
-const LANE_RATE = 0.5;
-const KICK_RATE = 1;
-const KICK_RESPONSE = 0.35;
 
 export const tracks = {
   speed: { min: 0.2, max: 2 },
@@ -127,29 +121,6 @@ export function beat(low: number, kick: number, amount: number, enabled: boolean
   };
 }
 
-type Motion = { lanes: number; kick: number };
-
-// Lane and kick motion while mandelbrot runs, bounded per second.
-export class FractalMotion {
-  values: Motion | null = null;
-
-  update(seconds: number, goal: Motion | null) {
-    if (!goal) {
-      this.values = null;
-      return;
-    }
-    const previous = this.values ?? { lanes: goal.lanes, kick: 0 };
-    const easedKick = goal.kick + (previous.kick - goal.kick) * Math.exp(-seconds / KICK_RESPONSE);
-    this.values = {
-      lanes: approach(previous.lanes, goal.lanes, LANE_RATE * seconds),
-      kick: approach(previous.kick, easedKick, KICK_RATE * seconds),
-    };
-  }
-}
-
-const approach = (previous: number, target: number, limit: number) => previous + clamp(target - previous, -limit, limit);
-
-const zoomPhase = (rush: number) => (((rush % ROUTE_SECONDS) + ROUTE_SECONDS) % ROUTE_SECONDS) / CYCLE_SECONDS;
 const FLAT = 0;
 
 type Shape = { fold: FoldName; ringCount: number; heart: number; pump: number; mirrors: number };
@@ -166,13 +137,12 @@ type UniformInput = {
 export function uniforms({ size, canvas, clock, shape, toggles }: UniformInput) {
   const spinning = toggles.spin;
   const pushing = toggles.kick;
-  const kickPush = shape.fold === "mandelbrot" ? MANDELBROT_KICK_PUSH : KICK_PUSH;
   return {
     size,
     canvas,
     ring_count: shape.ringCount,
     heart: pushing ? shape.heart : 0,
-    kick_push: pushing ? kickPush * shape.pump : 0,
+    kick_push: pushing ? KICK_PUSH * shape.pump : 0,
     mirrors: toggles.mirrors ? shape.mirrors : 1,
     rush_phase: clock.rush * SPEED,
     turn_phase: spinning ? clock.turn * SPEED : 0,
@@ -181,24 +151,21 @@ export function uniforms({ size, canvas, clock, shape, toggles }: UniformInput) 
     ring_shift: RING_SHIFT,
     fold_kind: toggles.fold ? FOLDS[shape.fold] : FLAT,
     continuous: toggles.continuous ? 1 : 0,
-    zoom_phase: zoomPhase(clock.rush),
   };
 }
 
-type ShapeInput = { fold: FoldName; animated: Sliders; levels: Levels; fractal: FractalMotion; toggles: Toggles };
+type ShapeInput = { fold: FoldName; animated: Sliders; levels: Levels; toggles: Toggles };
 
 // The virtual canvas the fold is laid out on: the first window size, scaled.
-export function foldShape({ fold, animated, levels, fractal, toggles }: ShapeInput) {
+export function foldShape({ fold, animated, levels, toggles }: ShapeInput) {
   const kicked = beat(levels.lowLevel, levels.kick, animated.kick, toggles.kick);
-  const motion = fractal.values;
-  const swell = motion ? 1 : Math.max(MIN_SWELL, 1 + kicked.pump);
   return {
-    scale: animated.window * swell,
+    scale: animated.window * Math.max(MIN_SWELL, 1 + kicked.pump),
     shape: {
       fold,
-      ringCount: motion ? motion.lanes : clamp(animated.lanes + kicked.rings, tracks.lanes.min, tracks.lanes.max),
-      heart: motion ? motion.kick : levels.kick,
-      pump: motion ? 1 : animated.kick,
+      ringCount: clamp(animated.lanes + kicked.rings, tracks.lanes.min, tracks.lanes.max),
+      heart: levels.kick,
+      pump: animated.kick,
       mirrors: animated.mirror,
     },
   };

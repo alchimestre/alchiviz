@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareShader } from "@vgpu/wgsl/prepare";
-import { effect, init, sampler, storage, target, texture } from "vgpu/mock";
+import { effect, init, sampler, target, texture } from "vgpu/mock";
 import { Agc, Ring } from "../src/signal.ts";
 import { drawSource } from "../src/wave.ts";
-import { type FoldName, Clock, FractalMotion, beat, defaultSliders, defaultToggles, seeded, uniforms } from "../src/fold.ts";
-import { referenceOrbits } from "../src/mandelbrot.ts";
+import { type FoldName, Clock, beat, defaultSliders, defaultToggles, seeded, uniforms } from "../src/fold.ts";
 import { FOLD_WGSL } from "../src/shader.ts";
 import { Bindings, PRESS_GAP_MS, type Sink, apply, parseLine, parseMessage } from "../src/midi.ts";
 
@@ -15,14 +14,6 @@ test("splitmix64 matches the reference output for seed 0", () => {
 
 test("zero kick amount removes bass modulation", () => {
   for (const low of [0, 0.25, 0.75, 1]) assert.deepEqual(beat(low, 1, 0, true), beat(low, 1, 1, false));
-});
-
-test("fractal lanes travel at a bounded rate and reach the target", () => {
-  const motion = new FractalMotion();
-  motion.update(0, { lanes: 0.6, kick: 0 });
-  for (let frame = 0; frame < 600; frame++) motion.update(1 / 60, { lanes: 4.3, kick: 0 });
-  assert.ok(motion.values);
-  assert.ok(Math.abs(motion.values.lanes - 4.3) < 1e-5);
 });
 
 test("automatic gain lifts a quiet tone toward the target", () => {
@@ -52,11 +43,8 @@ test("the fold shader binds and draws every mapping", async () => {
     const fold = effect(gpu, prepareShader(FOLD_WGSL));
     const picture = texture(gpu, { kind: "2d", size: [8, 8], format: "rgba8unorm", usage: ["texture_binding", "copy_dst"] });
     const output = target(gpu, { size: [8, 8], format: "rgba8unorm" });
-    const orbits = referenceOrbits();
-    const orbitBuffer = storage(gpu, orbits.byteLength, "read");
-    orbitBuffer.write(orbits);
-    fold.set({ picture, picked: sampler(gpu), orbits: orbitBuffer });
-    const kinds: FoldName[] = ["tunnel", "rings", "mandelbrot"];
+    fold.set({ picture, picked: sampler(gpu) });
+    const kinds: FoldName[] = ["tunnel", "rings"];
     for (const kind of kinds) {
       const shape = { fold: kind, ringCount: 1.375, heart: 0, pump: 1, mirrors: defaultSliders().mirror };
       fold.set({ u: uniforms({ size: [8, 8], canvas: [8, 8], clock: new Clock(), shape, toggles: defaultToggles() }) });

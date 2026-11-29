@@ -1,23 +1,62 @@
-# alchiviz
+<p align="center">
+  <img src="./assets/readme/hero.svg" width="100%" alt="alchiviz: a live waveform feeding a folded tunnel of coloured rings">
+</p>
 
-Real-time audio visualiser that runs entirely in the browser: the microphone or a loopback input drives a terrain that a WebGPU shader folds into a tunnel, rings or a Mandelbrot zoom. Controls are a Tweakpane panel, and any MIDI controller can be bound to them.
+alchiviz draws live audio as a scrolling terrain and folds it on the GPU into a tunnel or rings, entirely in the browser. Every control sits in one panel and can be bound to a MIDI controller.
 
-## Requirements
-
-| Need | Why |
-|---|---|
-| Chrome or Edge 113+ | WebGPU and Web MIDI; Safari has no Web MIDI, Firefox gates it behind a site permission add-on |
-| HTTPS or `localhost` | browsers only grant microphone and MIDI access to secure origins |
-| Docker, or Node 22.18+ | to serve the static build |
-
-## Run with Docker
+## Quick start
 
 ```sh
 docker build -t alchiviz .
 docker run --rm -p 8080:80 alchiviz
 ```
 
-Open `http://localhost:8080`, then press **listen** in the input folder.
+1. Open `http://localhost:8080` in Chrome or Edge.
+2. Press **listen** in the **input** folder and allow the microphone.
+3. Press `h` to hide the panel.
+
+## How it works
+
+```mermaid
+flowchart LR
+  source["Mic, loopback device<br/>or system audio"] --> worklet["AudioWorklet<br/>sample ring + gain"]
+  worklet --> terrain["CPU terrain<br/>raster"]
+  terrain --> fold["WebGPU<br/>fold shader"]
+  fold --> canvas["canvas"]
+  controls["Tweakpane panel<br/>Web MIDI"] --> fold
+```
+
+## Requirements
+
+| Need | Detail |
+|---|---|
+| Browser | Chrome or Edge 113+: WebGPU and Web MIDI |
+| Origin | HTTPS, or `http://localhost`: browsers refuse microphone and MIDI elsewhere |
+| Build | Docker, or Node 22.18+ for local development |
+
+## Audio sources
+
+| Device entry | Captures |
+|---|---|
+| **default** | the system's default input |
+| a named device | any input, including loopback drivers such as BlackHole |
+| **system audio (screen share)** | the screen-share picker's audio: tick **share system audio**, or pick a tab and tick **share tab audio** |
+
+## Controls
+
+| Input | Effect |
+|---|---|
+| `h` | hide or show the panel |
+| **knobs** | speed, window, lanes, colour, blur, mirror, gate, kick |
+| **wander** | how far each ticked knob drifts on its own |
+| **stages** | switch fold, continuous lanes, spin, mirrors and kick; pick **tunnel** or **rings** |
+| **midi** | per target: first button arms learn (move a knob or pad next), second flips latch/toggle, **clear** unbinds |
+
+MIDI bindings are kept in the browser's `localStorage` under `alchiviz.midi`.
+
+## Deploy behind a reverse proxy
+
+The image serves static files with nginx on container port 80. Behind a reverse proxy such as Traefik, skip `-p` and route to that port over HTTPS.
 
 ## Develop
 
@@ -30,33 +69,21 @@ npm run dev
 |---|---|
 | `npm run dev` | Vite dev server with reload |
 | `npm run build` | static site in `dist/` |
-| `npm test` | unit tests on the signal, fold, shader (mock GPU) and MIDI logic |
+| `npm test` | unit tests: signal, fold, shader on a mock GPU, MIDI |
 | `npm run check` | TypeScript type check |
-
-## Controls
-
-| Input | Effect |
-|---|---|
-| `h` | hide or show the panel |
-| **input → device** | pick the recording device; names appear after the first **listen** grant. **system audio** opens the screen-share picker: tick **share system audio**, or pick a tab and tick **share tab audio** |
-| **midi** folder | per target: first button arms learn (move a knob or pad next), second flips latch/toggle, **clear** unbinds |
-
-MIDI bindings and the lights destination are saved in the browser's `localStorage` under `alchiviz.midi`, in the `midi.conf` text format.
-
-## Source
 
 | File | Holds |
 |---|---|
-| `src/main.ts` | state, frame loop, WebGPU draw, key handling |
-| `src/capture.ts` | `getUserMedia` input through an AudioWorklet into the sample ring |
+| `src/main.ts` | state, frame loop, WebGPU draw, keys |
+| `src/capture.ts` | audio input through an AudioWorklet into the sample ring |
 | `src/panel.ts` | Tweakpane panel and MIDI menu |
 | `src/midi.ts` | Web MIDI input, bindings, learn, controller lights |
-| `src/signal.ts`, `src/wave.ts` | gain control, levels, CPU terrain raster |
-| `src/fold.ts`, `src/mandelbrot.ts`, `src/shader.ts` | fold parameters, reference orbits, WGSL fold |
-| `src/stages.ts` | stage list and which knobs and stages are available |
+| `src/signal.ts`, `src/wave.ts` | gain control, levels, terrain raster |
+| `src/fold.ts`, `src/shader.ts`, `src/stages.ts` | fold parameters, WGSL fold, stage availability |
 
 ## Limits
 
+- Safari has no Web MIDI; Firefox needs a site permission add-on for it.
+- System audio sharing depends on browser and OS; on macOS without the picker's system audio box, share a tab or use a loopback device.
 - The terrain is drawn on the CPU at CSS-pixel size; Retina displays upscale it.
 - Browsers allow fullscreen only from a click or key press, so a MIDI `fullscreen` pad can be refused.
-- System audio is Chrome-only and depends on the OS: Windows and ChromeOS share the whole output; on macOS, if the picker has no system audio box, share a tab or route output through a loopback device such as BlackHole.

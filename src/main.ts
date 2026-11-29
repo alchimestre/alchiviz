@@ -1,12 +1,11 @@
-import { type Gpu, type Texture, effect, frameLoop, init, sampler, storage, surface, texture } from "vgpu";
+import { type Gpu, type Texture, effect, frameLoop, init, sampler, surface, texture } from "vgpu";
 import { prepareShader } from "@vgpu/wgsl/prepare";
 import { Capture, SAMPLE_RATE } from "./capture.ts";
 import { Levels, column } from "./signal.ts";
 import { drawSource } from "./wave.ts";
 import {
-  Clock, DEFAULT_WANDER_INTENSITY, FractalMotion, applyWander, beat, defaultSliders, defaultToggles, foldShape, mood, uniforms,
+  Clock, DEFAULT_WANDER_INTENSITY, applyWander, beat, defaultSliders, defaultToggles, foldShape, mood, uniforms,
 } from "./fold.ts";
-import { referenceOrbits } from "./mandelbrot.ts";
 import { FOLD_WGSL } from "./shader.ts";
 import { Controller, MidiSession } from "./midi.ts";
 import { Panel, type PanelState } from "./panel.ts";
@@ -20,7 +19,6 @@ const TOGGLE_UI_KEY = "h";
 
 type AppState = PanelState & {
   clock: Clock;
-  fractal: FractalMotion;
   elapsed: number;
   base: [number, number] | null;
 };
@@ -32,7 +30,6 @@ const capture = new Capture();
 const state: AppState = {
   levels: new Levels(),
   clock: new Clock(),
-  fractal: new FractalMotion(),
   sliders: defaultSliders(),
   toggles: defaultToggles(),
   wandering: new Set(["window"]),
@@ -91,10 +88,7 @@ async function start(view: HTMLCanvasElement): Promise<void> {
   // CSS pixels, not device pixels: the terrain is drawn on the CPU, and Retina would cost 4x.
   const output = surface(gpu, view, { dpr: 1 });
   const fold = effect(gpu, prepareShader(FOLD_WGSL), { label: "fold" });
-  const orbits = referenceOrbits();
-  const orbitBuffer = storage(gpu, orbits.byteLength, "read");
-  orbitBuffer.write(orbits);
-  fold.set({ picked: sampler(gpu, { minFilter: "linear", magFilter: "linear" }), orbits: orbitBuffer });
+  fold.set({ picked: sampler(gpu, { minFilter: "linear", magFilter: "linear" }) });
   let picture: Picture | null = null;
   let last = performance.now();
   frameLoop(gpu, (frame) => {
@@ -136,9 +130,7 @@ function advance(step: number): void {
   state.elapsed += step;
   Object.assign(state.animated, applyWander(state.sliders, state.wandering, state.intensity, state.elapsed));
   const { animated, levels, toggles } = state;
-  const mandelbrot = state.fold === "mandelbrot";
-  state.fractal.update(step, mandelbrot ? { lanes: animated.lanes, kick: toggles.kick ? levels.kick * animated.kick : 0 } : null);
-  const pace = mandelbrot ? 1 : beat(levels.lowLevel, levels.kick, animated.kick, toggles.kick).pace;
+  const pace = beat(levels.lowLevel, levels.kick, animated.kick, toggles.kick).pace;
   state.clock.advance(step * animated.speed * pace, mood(state.elapsed));
 }
 
