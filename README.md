@@ -66,7 +66,7 @@ flowchart LR
 |---|---|
 | `h` | hide or show the panel |
 | **knobs** | speed, window, lanes, colour, mirror, gate, kick, glow (bloom around bright lines; 0 turns the extra passes off), shimmer (holographic foil: rainbow stripes and a light band sweeping at the music's pace, pearl tint, sparkle; flashes on kicks) |
-| **wander** | how far each ticked knob drifts on its own |
+| **wander** | ticked knobs drift on their own, as far as **intensity** allows; each row shows the knob's live value |
 | **stages** | switch fold, continuous lanes, spin, mirrors and kick; pick **tunnel** or **rings** |
 | **midi** | per target: first button arms learn (move a knob or pad next), second flips latch/toggle, **clear** unbinds |
 

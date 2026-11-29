@@ -7,11 +7,16 @@ import { Panel } from "./panel.ts";
 const MAX_STEP_SECONDS = 0.1;
 const MS_PER_SECOND = 1000;
 const TOGGLE_UI_KEY = "h";
+const WEB_WANDER_INTENSITY = 0.27;
 
 const canvas = document.querySelector("canvas");
 if (!canvas) throw new Error("index.html has no canvas");
 const capture = new Capture();
 const state = createState();
+Object.assign(state.sliders, { speed: 0.81, window: 1.92, mirror: 8, gate: 0.96, kick: 0.77, glow: 0.35, shimmer: 0.43 });
+state.toggles.continuous = true;
+state.wandering = new Set(["speed", "window", "colour", "mirror", "gate"]);
+state.intensity = WEB_WANDER_INTENSITY;
 const midi = new MidiSession(null, localStorage);
 const panel = new Panel({ state, midi, capture, selectDevice });
 listen();
