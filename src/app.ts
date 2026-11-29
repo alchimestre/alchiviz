@@ -95,8 +95,8 @@ export class Renderer {
     const [width, height] = output.size;
     if (width === 0 || height === 0) return;
     const picture = this.sized(width, height);
-    const { colour, blur, gate } = state.animated;
-    const count = terrainBars(this.bars, width, height, ring, { hue: colour, blur, gate, phase: state.clock.turn });
+    const { colour, gate } = state.animated;
+    const count = terrainBars(this.bars, width, height, ring, { hue: colour, gate, phase: state.clock.turn });
     this.barBuffer.write(this.bars.subarray(0, count * BAR_FLOATS));
     this.terrain.set({ view: { size: [width, height] } });
     frame.pass(picture, (pass) => count > 0 && pass.draw(this.terrain, { instances: count }));

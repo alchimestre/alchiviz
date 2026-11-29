@@ -29,7 +29,7 @@ test("automatic gain lifts a quiet tone toward the target", () => {
 test("a loud capture yields bars inside the picture, silence yields none", () => {
   const [width, height] = [320, 180];
   const bars = new Float32Array(MAX_BARS * BAR_FLOATS);
-  const options = { hue: 0, blur: 0, gate: 0, phase: 0 };
+  const options = { hue: 0, gate: 0, phase: 0 };
   assert.equal(terrainBars(bars, width, height, new Ring(48_000), options), 0);
   const ring = new Ring(48_000);
   for (let at = 0; at < 48_000; at++) ring.push(Math.sin(at / 20));
@@ -100,7 +100,7 @@ const CONTROL_CHANGE = 0xb0;
 const PRESSED = 127;
 
 test("midi.conf lines survive a save and reload", () => {
-  const text = "lights LCXL3 DAW\nch 2 note 41 = stage spin toggle\ncc 5 = speed\ncc 5 = wander blur latch\n";
+  const text = "lights LCXL3 DAW\nch 2 note 41 = stage spin toggle\ncc 5 = speed\ncc 5 = wander gate latch\n";
   const reloaded = Bindings.parse(Bindings.parse(text).text());
   assert.equal(reloaded.lightsName, "LCXL3 DAW");
   assert.deepEqual(
@@ -108,7 +108,7 @@ test("midi.conf lines survive a save and reload", () => {
     [
       [{ kind: "note", channel: 2, control: 41 }, "stage spin", "toggle"],
       [{ kind: "cc", channel: null, control: 5 }, "speed", "absolute"],
-      [{ kind: "cc", channel: null, control: 5 }, "wander blur", "latch"],
+      [{ kind: "cc", channel: null, control: 5 }, "wander gate", "latch"],
     ],
   );
   assert.equal(parseLine("cc 5 = nonsense"), null);

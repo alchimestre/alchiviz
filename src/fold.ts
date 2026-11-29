@@ -6,7 +6,7 @@ export type FoldName = keyof typeof FOLDS;
 
 const RINGS_DEFAULT = 1.375;
 const DEFAULT_GLOW = 0.6;
-const DEFAULT_SHIMMER = 0.5;
+const DEFAULT_SHIMMER = 1;
 // Sweeps of the light band across the screen per unit of rush, so the sheen follows the music's pace.
 const SWEEP_RATE = 0.12;
 const KICK_PUSH = 0.8;
@@ -30,7 +30,6 @@ export const tracks = {
   window: { min: 1, max: 6, geometric: true },
   lanes: { min: 0.5625, max: 4.375 },
   colour: { min: 0, max: 1 },
-  blur: { min: 0, max: 1 },
   mirror: { min: 1, max: 32, whole: true },
   gate: { min: 0, max: 8 },
   kick: { min: 0, max: 1 },
@@ -43,7 +42,7 @@ export const PARAMETERS = Object.keys(tracks) as Parameter[];
 export const DEFAULT_WANDER_INTENSITY = 0.45;
 
 export const defaultSliders = () => ({
-  speed: 1, window: 1, lanes: RINGS_DEFAULT, colour: 0, blur: 0, mirror: 4, gate: 0, kick: 1, glow: DEFAULT_GLOW, shimmer: DEFAULT_SHIMMER,
+  speed: 1, window: 1, lanes: RINGS_DEFAULT, colour: 0, mirror: 4, gate: 0, kick: 1, glow: DEFAULT_GLOW, shimmer: DEFAULT_SHIMMER,
 });
 
 export type Toggles = { fold: boolean; continuous: boolean; spin: boolean; mirrors: boolean; kick: boolean };

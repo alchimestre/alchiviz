@@ -59,10 +59,10 @@ export const HEADER = `# alchiviz midi: one binding per line.
 #   cc 5 = speed              a control change drives a slider
 #   note 41 = stage fold      a pad flips a switch
 #   note 50 = law rings       a pad picks one of the folds
-#   ch 8 cc 5 = blur          "ch" pins the channel, 0 to 15; without it
+#   ch 8 cc 5 = gate          "ch" pins the channel, 0 to 15; without it
 #                             every channel is accepted
 #   cc 20 = speed             two lines on one control are a macro: that
-#   cc 20 = blur              control then moves both targets
+#   cc 20 = gate              control then moves both targets
 `;
 
 export const targetName = (target: string) => target.split(" ").at(-1) ?? target;

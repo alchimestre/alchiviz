@@ -20,7 +20,6 @@ export const MAX_BARS = COLUMNS * LAYERS;
 // Baselines as a fraction of the height, top to bottom: the far layer sits highest.
 const FAR_BASELINE = 0.18;
 const NEAR_BASELINE = 0.88;
-const MAX_SOFTEN = 24;
 const NORMALISE_FLOOR = 0.08;
 const CHANNEL_MAX = 0xff;
 const COLUMN_KEYS: readonly (keyof Column)[] = ["peak", "body", "low", "mid", "high"];
@@ -32,9 +31,9 @@ export function terrainBars(
   width: number,
   height: number,
   ring: Ring,
-  { hue, blur, gate, phase }: { hue: number; blur: number; gate: number; phase: number },
+  { hue, gate, phase }: { hue: number; gate: number; phase: number },
 ): number {
-  const stats = prepare(ring, blur, gate);
+  const stats = prepare(ring, gate);
   let count = 0;
   for (let layer = 0; layer < LAYERS; layer++) {
     const depth = layer / (LAYERS - 1);
@@ -69,10 +68,9 @@ export function terrainBars(
   return count;
 }
 
-function prepare(ring: Ring, blur: number, gate: number): Column[] {
+function prepare(ring: Ring, gate: number): Column[] {
   const stats = fill(ring);
   smooth(stats);
-  soften(stats, blur);
   normalise(stats);
   compress(stats, gate);
   return stats;
@@ -107,21 +105,6 @@ function smooth(stats: Column[]): void {
     stats[index].peak = previous.peak * 0.25 + current.peak * 0.5 + next.peak * 0.25;
     stats[index].body = previous.body * 0.25 + current.body * 0.5 + next.body * 0.25;
     previous = current;
-  }
-}
-
-function soften(stats: Column[], blur: number): void {
-  const radius = Math.round(clamp(blur, 0, 1) * MAX_SOFTEN);
-  if (radius === 0) return;
-  const source = stats.map((stat) => ({ ...stat }));
-  const count = radius * 2 + 1;
-  for (let index = 0; index < stats.length; index++) {
-    const sum = emptyColumn();
-    for (let offset = -radius; offset <= radius; offset++) {
-      const neighbour = source[clamp(index + offset, 0, stats.length - 1)];
-      for (const key of COLUMN_KEYS) sum[key] += neighbour[key];
-    }
-    for (const key of COLUMN_KEYS) stats[index][key] = sum[key] / count;
   }
 }
 

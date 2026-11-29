@@ -83,14 +83,15 @@ export class Panel {
   knobs(state: PanelState): void {
     const folder = this.pane.addFolder({ title: "knobs" });
     const wander = this.pane.addFolder({ title: "wander" });
-    const live = this.pane.addFolder({ title: "live values", expanded: false });
     wander.addBinding(state, "intensity", { min: 0, max: 1 });
     for (const knob of PARAMETERS) {
       const { min, max, whole }: { min: number; max: number; whole?: boolean } = tracks[knob];
-      const slider = folder.addBinding(state.sliders, knob, { min, max, step: whole ? 1 : undefined });
+      const format = (value: number) => value.toFixed(whole ? 0 : LIVE_DECIMALS);
+      const slider = folder.addBinding(state.sliders, knob, { min, max, step: whole ? 1 : undefined, format });
       const tick = wander.addBinding(wanderSwitch(state.wandering, knob), "on", { label: knob });
-      live.addBinding(state.animated, knob, { readonly: true, format: (value) => value.toFixed(whole ? 0 : LIVE_DECIMALS) });
+      const readout = liveReadout(tick);
       this.updates.push(() => {
+        readout.value = format(state.animated[knob]);
         const unavailable = !knobAvailable(knob, state.toggles);
         setDisabled(slider, unavailable);
         setDisabled(tick, unavailable);
@@ -156,6 +157,16 @@ export class Panel {
       setTitle(mode, binding && !isContinuous(target) ? binding.mode : "-");
     });
   }
+}
+
+// Tweakpane has no checkbox-plus-monitor row, so the value goes into the checkbox's value column.
+function liveReadout(tick: BladeApi): HTMLOutputElement {
+  const column = tick.element.querySelector(".tp-lblv_v");
+  if (!column) throw new Error("tweakpane changed its checkbox row");
+  const readout = document.createElement("output");
+  column.classList.add("wander-value");
+  column.append(readout);
+  return readout;
 }
 
 // A checkbox needs a boolean property; the wandering knobs live in a set MIDI also writes.
