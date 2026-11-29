@@ -2,20 +2,20 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import sdl from "@kmamal/sdl";
 import midiLibrary from "@julusian/midi";
-import { createCanvas } from "@napi-rs/canvas";
+import { type Canvas, createCanvas } from "@napi-rs/canvas";
 import { effect, init, sampler, storage, target, texture } from "vgpu/node";
 import { prepareShader } from "@vgpu/wgsl/prepare";
-import { Capture, SAMPLE_RATE } from "./capture.js";
-import { Levels, column } from "./signal.js";
-import { drawSource } from "./wave.js";
+import { Capture, SAMPLE_RATE } from "./capture.ts";
+import { Levels, column } from "./signal.ts";
+import { drawSource } from "./wave.ts";
 import {
-  Clock, DEFAULT_WANDER_INTENSITY, FOLDS, FractalMotion, applyWander, beat, defaultSliders, defaultToggles, foldShape, mood, uniforms,
-} from "./fold.js";
-import { referenceOrbits } from "./mandelbrot.js";
-import { FOLD_WGSL } from "./shader.js";
-import { Controller, MidiSession, configFile } from "./midi.js";
-import { Ui } from "./ui.js";
-import { drawPanel } from "./panel.js";
+  type FoldName, Clock, DEFAULT_WANDER_INTENSITY, FOLDS, FractalMotion, applyWander, beat, defaultSliders, defaultToggles, foldShape, mood, uniforms,
+} from "./fold.ts";
+import { referenceOrbits } from "./mandelbrot.ts";
+import { FOLD_WGSL } from "./shader.ts";
+import { Controller, MidiSession, configFile } from "./midi.ts";
+import { Ui } from "./ui.ts";
+import { type App, type PanelState, drawPanel } from "./panel.ts";
 
 const BYTES_PER_PIXEL = 4;
 const MAX_STEP_SECONDS = 0.1;
@@ -25,6 +25,24 @@ const LEVEL_WINDOW_FPS = 60;
 const WINDOW_SIZE = { width: 1180, height: 720 };
 const DEFAULT_TOGGLE_UI_KEY = "h";
 const DIGIT_NAMES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
+type FrameTexture = ReturnType<typeof frameTexture>;
+type Surfaces = {
+  width: number;
+  height: number;
+  picture: FrameTexture;
+  overlay: FrameTexture;
+  output: ReturnType<typeof target>;
+  panel: Canvas;
+  pixels: Uint8Array;
+};
+type AppState = PanelState & {
+  clock: Clock;
+  fractal: FractalMotion;
+  uiHidden: boolean;
+  elapsed: number;
+  base: [number, number] | null;
+};
 
 const { values: options } = parseArgs({
   options: {
@@ -43,7 +61,7 @@ if (options["list-midi"]) {
   for (const name of midiLibrary.Input.getPortNames()) console.log(name);
   process.exit(0);
 }
-if (!(options.fold in FOLDS)) {
+if (!isFoldName(options.fold)) {
   console.error(`--fold must be one of: ${Object.keys(FOLDS).join(", ")}`);
   process.exit(2);
 }
@@ -57,7 +75,7 @@ const orbitBuffer = storage(gpu, orbits.byteLength, "read");
 orbitBuffer.write(orbits);
 fold.set({ picked: sampler(gpu, { minFilter: "linear", magFilter: "linear" }), orbits: orbitBuffer });
 
-const state = {
+const state: AppState = {
   levels: new Levels(),
   clock: new Clock(),
   fractal: new FractalMotion(),
@@ -75,20 +93,20 @@ const state = {
 const midi = new MidiSession(openController(), configFile("midi.conf"));
 const toggleUiKey = loadToggleUiKey();
 const ui = new Ui();
-const app = {
+const app: App = {
   state,
   midi,
   device: {
     get names() { return capture.names; },
     get selected() { return capture.selected; },
     rate: SAMPLE_RATE,
-    select: (index) => capture.select(index),
+    select: (index: number) => capture.select(index),
     stalled: () => capture.stalled(performance.now()),
   },
 };
 listen();
 
-let surfaces = null;
+let surfaces: Surfaces | null = null;
 let last = performance.now();
 while (!window.destroyed) {
   const now = performance.now();
@@ -109,7 +127,7 @@ function openCapture() {
   try {
     return new Capture(sdl, options.device);
   } catch (error) {
-    console.error(error.message);
+    console.error(messageOf(error));
     process.exit(2);
   }
 }
@@ -119,7 +137,7 @@ function openController() {
   try {
     return new Controller(midiLibrary);
   } catch (error) {
-    console.error(`midi unavailable: ${error.message}`);
+    console.error(`midi unavailable: ${messageOf(error)}`);
     return null;
   }
 }
@@ -130,7 +148,8 @@ function loadToggleUiKey() {
   try {
     text = path ? readFileSync(path, "utf8") : "";
   } catch (error) {
-    if (error.code !== "ENOENT") console.error(`cannot read keys.conf: ${error.message}`);
+    const missing = error instanceof Error && "code" in error && error.code === "ENOENT";
+    if (!missing) console.error(`cannot read keys.conf: ${messageOf(error)}`);
   }
   let key = DEFAULT_TOGGLE_UI_KEY;
   for (const line of text.split("\n")) {
@@ -156,7 +175,7 @@ function runCommands() {
   state.commands.clear();
 }
 
-function advance(step) {
+function advance(step: number) {
   state.elapsed += step;
   state.animated = applyWander(state.sliders, state.wandering, state.intensity, state.elapsed);
   const { animated, levels, toggles } = state;
@@ -166,7 +185,7 @@ function advance(step) {
   state.clock.advance(step * animated.speed * pace, mood(state.elapsed));
 }
 
-function follow(step) {
+function follow(step: number) {
   const samples = capture.ring.newest();
   if (samples.length === 0) {
     state.levels.silence(step);
@@ -203,7 +222,7 @@ async function present() {
   window.render(width, height, width * BYTES_PER_PIXEL, "rgba32", Buffer.from(shown.buffer, shown.byteOffset, shown.byteLength));
 }
 
-function panelPixels(frame, width, height) {
+function panelPixels(frame: Surfaces, width: number, height: number): Uint8ClampedArray {
   const context = frame.panel.getContext("2d");
   context.clearRect(0, 0, width, height);
   if (!state.uiHidden) {
@@ -213,11 +232,11 @@ function panelPixels(frame, width, height) {
   return context.getImageData(0, 0, width, height).data;
 }
 
-function upload(picture, pixels, width, height) {
+function upload(picture: FrameTexture, pixels: Uint8Array | Uint8ClampedArray, width: number, height: number) {
   gpu.gpu.queue.writeTexture({ texture: picture.gpu }, pixels, { bytesPerRow: width * BYTES_PER_PIXEL }, [width, height]);
 }
 
-function resize(width, height) {
+function resize(width: number, height: number): Surfaces {
   if (surfaces?.width === width && surfaces?.height === height) return surfaces;
   surfaces?.picture.destroy();
   surfaces?.overlay.destroy();
@@ -231,6 +250,14 @@ function resize(width, height) {
   return surfaces;
 }
 
-function frameTexture(width, height) {
+function frameTexture(width: number, height: number) {
   return texture(gpu, { kind: "2d", size: [width, height], format: "rgba8unorm", usage: ["texture_binding", "copy_dst"] });
+}
+
+function isFoldName(name: string): name is FoldName {
+  return Object.hasOwn(FOLDS, name);
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

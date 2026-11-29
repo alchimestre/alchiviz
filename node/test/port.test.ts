@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareShader } from "@vgpu/wgsl/prepare";
 import { effect, init, sampler, storage, target, texture } from "vgpu/mock";
-import { Agc, Ring } from "../src/signal.js";
-import { drawSource } from "../src/wave.js";
-import { Clock, FractalMotion, beat, defaultSliders, defaultToggles, seeded, uniforms } from "../src/fold.js";
-import { referenceOrbits } from "../src/mandelbrot.js";
-import { FOLD_WGSL } from "../src/shader.js";
-import { Bindings, PRESS_GAP_MS, apply, parseLine, parseMessage } from "../src/midi.js";
+import { Agc, Ring } from "../src/signal.ts";
+import { drawSource } from "../src/wave.ts";
+import { type FoldName, Clock, FractalMotion, beat, defaultSliders, defaultToggles, seeded, uniforms } from "../src/fold.ts";
+import { referenceOrbits } from "../src/mandelbrot.ts";
+import { FOLD_WGSL } from "../src/shader.ts";
+import { Bindings, PRESS_GAP_MS, type Sink, apply, parseLine, parseMessage } from "../src/midi.ts";
 import { createCanvas } from "@napi-rs/canvas";
-import { Ui } from "../src/ui.js";
+import { Ui } from "../src/ui.ts";
 
 test("splitmix64 matches the reference output for seed 0", () => {
   assert.equal(seeded(0), 0xe220a8397b1dcdafn);
@@ -23,6 +23,7 @@ test("fractal lanes travel at a bounded rate and reach the target", () => {
   const motion = new FractalMotion();
   motion.update(0, { lanes: 0.6, kick: 0 });
   for (let frame = 0; frame < 600; frame++) motion.update(1 / 60, { lanes: 4.3, kick: 0 });
+  assert.ok(motion.values);
   assert.ok(Math.abs(motion.values.lanes - 4.3) < 1e-5);
 });
 
@@ -57,7 +58,8 @@ test("the fold shader binds and draws every mapping", async () => {
     const orbitBuffer = storage(gpu, orbits.byteLength, "read");
     orbitBuffer.write(orbits);
     fold.set({ picture, overlay: picture, picked: sampler(gpu), orbits: orbitBuffer });
-    for (const kind of ["tunnel", "rings", "mandelbrot"]) {
+    const kinds: FoldName[] = ["tunnel", "rings", "mandelbrot"];
+    for (const kind of kinds) {
       const shape = { fold: kind, ringCount: 1.375, heart: 0, pump: 1, mirrors: defaultSliders().mirror };
       fold.set({ u: uniforms({ size: [8, 8], canvas: [8, 8], clock: new Clock(), shape, toggles: defaultToggles() }) });
       fold.draw(output);
@@ -68,7 +70,7 @@ test("the fold shader binds and draws every mapping", async () => {
   }
 });
 
-const sink = () => ({
+const sink = (): Sink => ({
   sliders: defaultSliders(),
   intensity: 0,
   wandering: new Set(),
@@ -100,7 +102,9 @@ test("a latch pad flips once per press, ignoring its release", () => {
   const bindings = Bindings.parse("note 41 = stage spin latch");
   const state = sink();
   const press = parseMessage([NOTE_ON, 41, PRESSED]);
+  assert.ok(press);
   const release = parseMessage([NOTE_OFF, 41, 0]);
+  assert.ok(release);
   assert.equal(release.value, 0);
   apply(bindings, press, state, 0);
   apply(bindings, release, state, PRESS_GAP_MS / 2);
@@ -112,7 +116,9 @@ test("a latch pad flips once per press, ignoring its release", () => {
 test("one knob drives a slider and the master intensity at once", () => {
   const bindings = Bindings.parse("cc 20 = mirror\ncc 20 = intensity");
   const state = sink();
-  apply(bindings, parseMessage([CONTROL_CHANGE, 20, PRESSED]), state, 0);
+  const knob = parseMessage([CONTROL_CHANGE, 20, PRESSED]);
+  assert.ok(knob);
+  apply(bindings, knob, state, 0);
   assert.equal(state.sliders.mirror, 32);
   assert.equal(state.intensity, 1);
 });

@@ -19,7 +19,7 @@ const AGC_SILENT_LEVEL = 1e-5;
 export class Agc {
   level = 0;
 
-  process(sample, rate) {
+  process(sample: number, rate: number): number {
     const magnitude = Math.abs(sample);
     const seconds = magnitude > this.level ? AGC_ATTACK_SECONDS : AGC_RELEASE_SECONDS;
     const follow = 1 - Math.exp(-1 / Math.max(AGC_MIN_SECONDS, seconds * rate));
@@ -30,7 +30,20 @@ export class Agc {
 }
 
 export class Ring {
-  constructor(rate) {
+  rate: number;
+  capacity: number;
+  samples: Float32Array;
+  low: Float32Array;
+  mid: Float32Array;
+  high: Float32Array;
+  head: number;
+  written: number;
+  lowCoef: number;
+  lowFloorCoef: number;
+  midCoef: number;
+  lowState: Float64Array;
+  filter: { lowFloor: number; mid: number };
+  constructor(rate: number) {
     this.rate = rate;
     this.capacity = Math.max(1, Math.ceil(HISTORY_SECONDS * rate));
     this.samples = new Float32Array(this.capacity * 2);
@@ -46,7 +59,7 @@ export class Ring {
     this.filter = { lowFloor: 0, mid: 0 };
   }
 
-  push(raw) {
+  push(raw: number): void {
     // One non-finite sample would poison the filters and every bar that reads them.
     const sample = Number.isFinite(raw) ? raw : 0;
     this.filter.lowFloor += (1 - this.lowFloorCoef) * (sample - this.filter.lowFloor);
@@ -69,17 +82,18 @@ export class Ring {
     if (this.written < this.capacity) this.written++;
   }
 
-  newest(values = this.samples) {
+  newest(values: Float32Array = this.samples): Float32Array {
     const end = this.head + this.capacity;
     return values.subarray(end - this.written, end);
   }
 }
 
 export const emptyColumn = () => ({ peak: 0, body: 0, low: 0, mid: 0, high: 0 });
+export type Column = ReturnType<typeof emptyColumn>;
 
 // Mean absolute level around one column's span, reaching `radius` samples past
 // it on both sides so neighbouring bars average into the body.
-export function column(ring, from, to, radius) {
+export function column(ring: Ring, from: number, to: number, radius: number): Column {
   const samples = ring.newest();
   if (samples.length === 0) return emptyColumn();
   const start = Math.max(0, from - radius);
@@ -125,7 +139,7 @@ export class Levels {
   lowAverage = 0;
   kick = 0;
 
-  update(newest, dt) {
+  update(newest: Column, dt: number): void {
     this.reference = Math.max(newest.peak, this.reference * retention(dt, REFERENCE_SECONDS));
     const relative = Math.min(1, newest.peak / this.reference);
     this.level += (relative - this.level) * (1 - retention(dt, LEVEL_SECONDS));
@@ -140,7 +154,7 @@ export class Levels {
     this.kick = Math.max(this.kick * retention(dt, KICK_SECONDS), Math.min(1, excess * KICK_GAIN) * heard);
   }
 
-  silence(dt) {
+  silence(dt: number): void {
     const keep = retention(dt, SILENCE_SECONDS);
     this.level *= keep;
     this.lowLevel *= keep;
@@ -148,24 +162,24 @@ export class Levels {
   }
 }
 
-function dominance(newest) {
+function dominance(newest: Column): number {
   const total = newest.low + newest.mid + newest.high;
   const share = total > 0 ? newest.low / total : 0;
   return smoothstep01((share - DOMINANCE_START) / DOMINANCE_SPAN);
 }
 
-const retention = (dt, tau) => Math.exp(-dt / tau);
-const onePoleCoefficient = (cutoff, rate) => Math.exp((-2 * Math.PI * cutoff) / rate);
+const retention = (dt: number, tau: number): number => Math.exp(-dt / tau);
+const onePoleCoefficient = (cutoff: number, rate: number): number => Math.exp((-2 * Math.PI * cutoff) / rate);
 
-function mean(values, from, to) {
+function mean(values: ArrayLike<number>, from: number, to: number): number {
   let sum = 0;
   for (let index = from; index < to; index++) sum += values[index];
   return sum / (to - from);
 }
 
-export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+export const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
 
-export function smoothstep01(value) {
+export function smoothstep01(value: number): number {
   const t = clamp(value, 0, 1);
   return t * t * (3 - 2 * t);
 }

@@ -1,7 +1,7 @@
 // The frame the fold samples: the capture as nested depth layers, painted
 // through a heat ramp indexed by loudness, depth and column, rasterised into
 // an RGBA buffer.
-import { HISTORY_SECONDS, clamp, column, emptyColumn, smoothstep01 } from "./signal.js";
+import { HISTORY_SECONDS, clamp, column, emptyColumn, smoothstep01, type Column, type Ring } from "./signal.ts";
 
 const BACKGROUND = [0x0b, 0x0b, 0x12];
 const WHITE = [0xff, 0xff, 0xff];
@@ -18,9 +18,16 @@ const MAX_SOFTEN = 24;
 const NORMALISE_FLOOR = 0.08;
 const BYTES_PER_PIXEL = 4;
 const OPAQUE = 0xff;
+const COLUMN_KEYS: readonly (keyof Column)[] = ["peak", "body", "low", "mid", "high"];
 
 // Paints the terrain into `pixels` (RGBA, `width` x `height`, row 0 at the top).
-export function drawSource(pixels, width, height, ring, { hue, blur, gate, phase }) {
+export function drawSource(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+  ring: Ring,
+  { hue, blur, gate, phase }: { hue: number; blur: number; gate: number; phase: number },
+): void {
   fillRect(pixels, width, height, 0, 0, width, height, BACKGROUND);
   const stats = prepare(ring, blur, gate);
 
@@ -48,7 +55,7 @@ export function drawSource(pixels, width, height, ring, { hue, blur, gate, phase
   }
 }
 
-function prepare(ring, blur, gate) {
+function prepare(ring: Ring, blur: number, gate: number): Column[] {
   const stats = fill(ring);
   smooth(stats);
   soften(stats, blur);
@@ -58,7 +65,16 @@ function prepare(ring, blur, gate) {
 }
 
 // Pixel centres inside the rect, the way the GPU rasterises a quad.
-function fillRect(pixels, width, height, x, y, w, h, [red, green, blue]) {
+function fillRect(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  [red, green, blue]: number[],
+): void {
   const left = clamp(Math.ceil(x - 0.5), 0, width);
   const right = clamp(Math.ceil(x + w - 0.5), 0, width);
   const top = clamp(Math.ceil(y - 0.5), 0, height);
@@ -75,7 +91,7 @@ function fillRect(pixels, width, height, x, y, w, h, [red, green, blue]) {
   }
 }
 
-function fill(ring) {
+function fill(ring: Ring): Column[] {
   const stats = Array.from({ length: COLUMNS }, emptyColumn);
   const samples = ring.newest();
   if (samples.length === 0) return stats;
@@ -96,7 +112,7 @@ function fill(ring) {
   return stats;
 }
 
-function smooth(stats) {
+function smooth(stats: Column[]): void {
   let previous = stats[0];
   for (let index = 0; index < stats.length; index++) {
     const current = { ...stats[index] };
@@ -107,7 +123,7 @@ function smooth(stats) {
   }
 }
 
-function soften(stats, blur) {
+function soften(stats: Column[], blur: number): void {
   const radius = Math.round(clamp(blur, 0, 1) * MAX_SOFTEN);
   if (radius === 0) return;
   const source = stats.map((stat) => ({ ...stat }));
@@ -116,14 +132,14 @@ function soften(stats, blur) {
     const sum = emptyColumn();
     for (let offset = -radius; offset <= radius; offset++) {
       const neighbour = source[clamp(index + offset, 0, stats.length - 1)];
-      for (const key in sum) sum[key] += neighbour[key];
+      for (const key of COLUMN_KEYS) sum[key] += neighbour[key];
     }
-    for (const key in sum) stats[index][key] = sum[key] / count;
+    for (const key of COLUMN_KEYS) stats[index][key] = sum[key] / count;
   }
 }
 
 // One factor for the whole frame: a per-bar factor would flatten the envelope.
-function normalise(stats) {
+function normalise(stats: Column[]): void {
   const reference = Math.max(NORMALISE_FLOOR, ...stats.map((stat) => stat.peak));
   for (const stat of stats) {
     stat.peak = Math.min(1, stat.peak / reference);
@@ -132,34 +148,34 @@ function normalise(stats) {
 }
 
 // After normalising: normalising after the gate would lift the gated columns again.
-function compress(stats, cutoff) {
+function compress(stats: Column[], cutoff: number): void {
   if (cutoff <= 0) return;
   for (const stat of stats) {
     const gain = smoothstep01(stat.peak / (2 * cutoff));
-    for (const key in stat) stat[key] *= gain;
+    for (const key of COLUMN_KEYS) stat[key] *= gain;
   }
 }
 
-function heat(value) {
+function heat(value: number): number[] {
   const along = clamp(value, 0, 1) * (HEAT_STOPS.length - 1);
   const lower = Math.min(Math.floor(along), HEAT_STOPS.length - 2);
   return mix(HEAT_STOPS[lower], HEAT_STOPS[lower + 1], along - lower);
 }
 
-function wobble(index, layer, phase) {
+function wobble(index: number, layer: number, phase: number): number {
   const x = index * 0.13;
   const z = layer * 0.9;
   return Math.sin(x + phase * 0.9 + Math.sin(z * 1.7)) * Math.cos(z * 0.6 + x * 0.4 + phase * 0.3);
 }
 
-const multiply = (colour, by) => colour.map((channel, at) => Math.floor((channel * by[at]) / 255));
+const multiply = (colour: number[], by: number[]): number[] => colour.map((channel, at) => Math.floor((channel * by[at]) / 255));
 
-function mix(from, to, amount) {
+function mix(from: number[], to: number[], amount: number): number[] {
   const t = clamp(amount, 0, 1);
   return from.map((channel, at) => Math.trunc(channel + (to[at] - channel) * t));
 }
 
-export function hueShift([red, green, blue], turns) {
+export function hueShift([red, green, blue]: number[], turns: number): number[] {
   const [r, g, b] = [red / 255, green / 255, blue / 255];
   const high = Math.max(r, g, b);
   const span = high - Math.min(r, g, b);
@@ -176,9 +192,9 @@ const SPECTRUM_SATURATION = 0.85;
 const SPECTRUM_VALUE = 0.95;
 
 // The hue `turns` of a full revolution at full strength: the paint for the colour bar.
-export const spectrum = (turns) => fromHsv(turns, SPECTRUM_SATURATION, SPECTRUM_VALUE);
+export const spectrum = (turns: number): number[] => fromHsv(turns, SPECTRUM_SATURATION, SPECTRUM_VALUE);
 
-function fromHsv(hue, saturation, value) {
+function fromHsv(hue: number, saturation: number, value: number): number[] {
   const sector = mod(hue, 1) * 6;
   const offset = sector - Math.floor(sector);
   const low = value * (1 - saturation);
@@ -195,4 +211,4 @@ function fromHsv(hue, saturation, value) {
   return channels.map((channel) => Math.trunc(clamp(channel * 255, 0, 255)));
 }
 
-export const mod = (value, period) => value - period * Math.floor(value / period);
+export const mod = (value: number, period: number): number => value - period * Math.floor(value / period);

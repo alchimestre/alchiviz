@@ -1,10 +1,10 @@
 // The fold as a WGSL fragment effect: the same fold as the Metal shader in src/gpu.zig.
 import {
   CENTRES, ESCAPE_SQUARED, ITERATIONS, START_EXTENT, TRANSITION_START, ZOOM_LOG_SCALE,
-} from "./mandelbrot.js";
+} from "./mandelbrot.ts";
 
 const centres = CENTRES.map(([real, imaginary]) => `vec2f(${real}, ${imaginary})`).join(", ");
-const float = (value) => (Number.isInteger(value) ? `${value}.0` : `${value}`);
+const float = (value: number) => (Number.isInteger(value) ? `${value}.0` : `${value}`);
 
 export const FOLD_WGSL = /* wgsl */ `
 const mandelbrot_iterations = ${ITERATIONS};

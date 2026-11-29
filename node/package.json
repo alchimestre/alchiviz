@@ -5,11 +5,12 @@
   "description": "Node port of the alchiviz audio visualiser, rendered with vgpu",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
   "scripts": {
-    "start": "node src/main.js",
-    "test": "node --test"
+    "start": "node src/main.ts",
+    "test": "node --test",
+    "check": "tsc"
   },
   "dependencies": {
     "@julusian/midi": "3.9.0",
@@ -20,5 +21,9 @@
   },
   "allowScripts": {
     "@julusian/midi@3.9.0": true
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
   }
 }

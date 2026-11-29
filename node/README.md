@@ -4,7 +4,7 @@ Node port of the alchiviz terrain and fold. The fold runs as a WGSL effect on vg
 
 ## Requirements
 
-- Node 22 or later
+- Node 22.18 or later: it runs the TypeScript sources directly
 - macOS, Linux or Windows with a GPU Dawn can use; `npx vgpu doctor` checks it
 
 ## Install and run
@@ -38,26 +38,27 @@ npm start -- --fold mandelbrot --device "eqMac"
 | `$XDG_CONFIG_HOME/alchiviz/midi.conf`, else `$HOME/.config/alchiviz/midi.conf` | MIDI bindings and the lights destination |
 | `keys.conf` beside it | key for `toggle-ui` |
 
-## Tests
+## Tests and type check
 
 ```sh
 npm test
+npm run check
 ```
 
 ## Source
 
 | File | Holds |
 |---|---|
-| `src/main.js` | arguments, window loop, events, vgpu draw and readback |
-| `src/capture.js` | recording device selection and sample pull |
-| `src/ui.js`, `src/panel.js` | Canvas2D widgets and the panels drawn over the fold |
-| `src/stages.js` | stage list and which knobs and stages are available |
-| `src/midi.js` | midi.conf, bindings, learn, controller lights |
-| `src/signal.js` | sample ring, band split, gain control, levels |
-| `src/wave.js` | the terrain, rasterised into an RGBA buffer |
-| `src/fold.js` | clock, mood, slider wander, beat, shader uniforms |
-| `src/mandelbrot.js` | region centres and reference orbits |
-| `src/shader.js` | the fold as WGSL |
+| `src/main.ts` | arguments, window loop, events, vgpu draw and readback |
+| `src/capture.ts` | recording device selection and sample pull |
+| `src/ui.ts`, `src/panel.ts` | Canvas2D widgets and the panels drawn over the fold |
+| `src/stages.ts` | stage list and which knobs and stages are available |
+| `src/midi.ts` | midi.conf, bindings, learn, controller lights |
+| `src/signal.ts` | sample ring, band split, gain control, levels |
+| `src/wave.ts` | the terrain, rasterised into an RGBA buffer |
+| `src/fold.ts` | clock, mood, slider wander, beat, shader uniforms |
+| `src/mandelbrot.ts` | region centres and reference orbits |
+| `src/shader.ts` | the fold as WGSL |
 
 ## Limits
 

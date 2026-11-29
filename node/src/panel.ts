@@ -1,11 +1,25 @@
 // The panels drawn over the frame: the input pane on the left, the stage
 // toggles on the right, and the midi menu.
-import { STAGES, knobAvailable, stageAvailable } from "./stages.js";
-import { FOLDS, PARAMETERS, fraction, trackValue, tracks } from "./fold.js";
-import { TARGET_COLUMNS, isContinuous, signatureLabel, targetName } from "./midi.js";
-import { clamp } from "./signal.js";
-import { COLOURS } from "./ui.js";
-import { spectrum } from "./wave.js";
+import { STAGES, knobAvailable, stageAvailable } from "./stages.ts";
+import { type FoldName, type Parameter, type Sliders, FOLDS, PARAMETERS, fraction, trackValue, tracks } from "./fold.ts";
+import { type MidiSession, type Sink, TARGET_COLUMNS, isContinuous, signatureLabel, targetName } from "./midi.ts";
+import { type Levels, clamp } from "./signal.ts";
+import { COLOURS, type Rect, type Ui } from "./ui.ts";
+import { spectrum } from "./wave.ts";
+
+export type Device = {
+  readonly names: string[];
+  readonly selected: number;
+  rate: number;
+  select(index: number): void;
+  stalled(): boolean;
+};
+export type PanelState = Sink & { wandering: Set<string>; animated: Sliders; levels: Levels };
+export type App = { state: PanelState; midi: MidiSession; device: Device };
+
+type Track = { min: number; max: number; whole?: boolean };
+type TargetColumn = (typeof TARGET_COLUMNS)[number];
+type StatusLine = [text: string, colour: string];
 
 const MARGIN = 12;
 const PAD_X = 10;
@@ -36,23 +50,24 @@ const HZ_PER_KHZ = 1000;
 const KNOBS = PARAMETERS;
 const INPUT_W = PAD_X * 2 + LABEL_W + SLIDER_W + TICK_W + VALUE_W + GAP * 3;
 const PANES_Y = MARGIN + MENU_BUTTON.h + GAP;
-const LAWS = Object.keys(FOLDS);
+const LAWS = Object.keys(FOLDS) as FoldName[];
 
-export function drawPanel(ui, app, width) {
+export function drawPanel(ui: Ui, app: App, width: number): void {
   const menuButton = { x: MARGIN, y: MARGIN, ...MENU_BUTTON };
   if (ui.button(menuButton, "midi")) ui.open("midi", midiMenuRect(width));
   inputPane(ui, app, MARGIN, PANES_Y);
   stagePane(ui, app, width - MARGIN, PANES_Y);
   ui.layer = "overlay";
-  if (ui.isOpen("device")) deviceList(ui, app);
-  if (ui.isOpen("law")) lawList(ui, app);
-  if (ui.isOpen("midi")) {
-    ui.overlay.rect = midiMenuRect(width);
-    midiMenu(ui, app.midi, ui.overlay.rect, width);
+  const overlay = ui.overlay;
+  if (overlay?.id === "device") deviceList(ui, app, overlay.rect);
+  if (overlay?.id === "law") lawList(ui, app, overlay.rect);
+  if (overlay?.id === "midi") {
+    overlay.rect = midiMenuRect(width);
+    midiMenu(ui, app.midi, overlay.rect, width);
   }
 }
 
-function inputPane(ui, app, x, y) {
+function inputPane(ui: Ui, app: App, x: number, y: number): void {
   const { state, device } = app;
   const stalled = device.stalled();
   const height = PAD_Y * 2 + TITLE + ROW * (2 + (stalled ? 1 : 0) + KNOBS.length + 1);
@@ -75,14 +90,14 @@ function inputPane(ui, app, x, y) {
   for (const knob of KNOBS) parameterRow(ui, state, knob, left, (top += ROW));
 }
 
-function parameterRow(ui, state, knob, x, y) {
+function parameterRow(ui: Ui, state: PanelState, knob: Parameter, x: number, y: number): void {
   const track = tracks[knob];
   const moved = sliderRow(ui, state, knob, x, y, fraction(track, state.sliders[knob]));
   if (moved !== null) state.sliders[knob] = trackValue(track, moved);
 }
 
 // A label, a slider and, for every knob but the master, its wander tick and live value.
-function sliderRow(ui, state, knob, x, y, position) {
+function sliderRow(ui: Ui, state: PanelState, knob: Parameter | "wander", x: number, y: number, position: number): number | null {
   const available = knobAvailable(knob, state.toggles);
   ui.text(knob, x, y + ROW / 2, available ? COLOURS.ink : COLOURS.muted);
   const track = { x: x + LABEL_W + GAP, y: y + (ROW - SLIDER_H) / 2, w: SLIDER_W, h: SLIDER_H };
@@ -92,7 +107,7 @@ function sliderRow(ui, state, knob, x, y, position) {
 }
 
 // The colour row's track shows the whole hue wheel, so it reads as colour before it is touched.
-function colourBar(ui, rect, position) {
+function colourBar(ui: Ui, rect: Rect, position: number): number | null {
   if (ui.clicked(rect)) ui.dragging = "colour";
   const moved = ui.dragging === "colour" ? clamp((ui.pointer.x - rect.x) / rect.w, 0, 1) : null;
   const cellWidth = rect.w / COLOUR_CELLS;
@@ -106,16 +121,17 @@ function colourBar(ui, rect, position) {
   return moved;
 }
 
-function wanderTick(ui, state, knob, x, y, available) {
+function wanderTick(ui: Ui, state: PanelState, knob: Parameter, x: number, y: number, available: boolean): void {
   const tick = { x, y, w: TICK_W, h: ROW };
   const on = state.wandering.has(knob);
   if (ui.checkbox(tick, on, null, available)) on ? state.wandering.delete(knob) : state.wandering.add(knob);
   const value = state.animated[knob];
-  const shown = tracks[knob].whole ? value.toFixed(0) : value.toFixed(2);
+  const track: Track = tracks[knob];
+  const shown = track.whole ? value.toFixed(0) : value.toFixed(2);
   ui.text(shown, x + TICK_W + VALUE_W, y + ROW / 2, available ? COLOURS.ink : COLOURS.muted, "right");
 }
 
-function stagePane(ui, app, right, y) {
+function stagePane(ui: Ui, app: App, right: number, y: number): void {
   const { state } = app;
   const width = PAD_X * 2 + STAGE_W + LAW_W;
   const x = right - width;
@@ -130,7 +146,7 @@ function stagePane(ui, app, right, y) {
   });
 }
 
-function foldPicker(ui, state, x, y) {
+function foldPicker(ui: Ui, state: PanelState, x: number, y: number): void {
   if (!state.toggles.fold) {
     ui.text(state.fold, x, y + ROW / 2, COLOURS.muted);
     return;
@@ -139,21 +155,21 @@ function foldPicker(ui, state, x, y) {
   if (ui.button(picker, state.fold)) ui.open("law", listRect(picker, LAWS.length));
 }
 
-const listRect = (anchor, count) => ({ x: anchor.x, y: anchor.y + anchor.h, w: anchor.w, h: count * ITEM });
+const listRect = (anchor: Rect, count: number): Rect => ({ x: anchor.x, y: anchor.y + anchor.h, w: anchor.w, h: count * ITEM });
 
-function deviceList(ui, app) {
-  const picked = pickFromList(ui, ui.overlay.rect, app.device.names, app.device.selected);
+function deviceList(ui: Ui, app: App, rect: Rect): void {
+  const picked = pickFromList(ui, rect, app.device.names, app.device.selected);
   if (picked >= 0) app.device.select(picked);
 }
 
-function lawList(ui, app) {
+function lawList(ui: Ui, app: App, rect: Rect): void {
   const { state } = app;
-  const picked = pickFromList(ui, ui.overlay.rect, LAWS, LAWS.indexOf(state.fold));
+  const picked = pickFromList(ui, rect, LAWS, LAWS.indexOf(state.fold));
   if (picked >= 0) state.fold = LAWS[picked];
 }
 
 // Returns the clicked index, or -1; a pick closes the list.
-function pickFromList(ui, rect, items, selected) {
+function pickFromList(ui: Ui, rect: Rect, items: readonly string[], selected: number): number {
   ui.box(rect, COLOURS.panel);
   let picked = -1;
   items.forEach((item, index) => {
@@ -165,17 +181,17 @@ function pickFromList(ui, rect, items, selected) {
 }
 
 // The target columns wrap into as many rows as the window width needs.
-function midiLayout(width) {
+function midiLayout(width: number): { perRow: number; rows: TargetColumn[][] } {
   const room = width - MARGIN * 2 - PAD_X * 2;
   const perRow = clamp(Math.floor(room / COLUMN_W), 1, TARGET_COLUMNS.length);
-  const rows = [];
+  const rows: TargetColumn[][] = [];
   for (let at = 0; at < TARGET_COLUMNS.length; at += perRow) rows.push(TARGET_COLUMNS.slice(at, at + perRow));
   return { perRow, rows };
 }
 
-const blockHeight = (row) => LINE + Math.max(...row.map(([, targets]) => targets.length)) * ROW;
+const blockHeight = (row: TargetColumn[]): number => LINE + Math.max(...row.map(([, targets]) => targets.length)) * ROW;
 
-function midiMenuRect(width) {
+function midiMenuRect(width: number): Rect {
   const { perRow, rows } = midiLayout(width);
   const columns = rows.reduce((sum, row) => sum + blockHeight(row), 0);
   const height = PAD_Y * 2 + LINE * MENU_LINES + columns;
@@ -183,7 +199,7 @@ function midiMenuRect(width) {
 }
 
 // Every mappable control and what drives it. Clicking a name arms it; the next control that moves takes it.
-function midiMenu(ui, midi, rect, width) {
+function midiMenu(ui: Ui, midi: MidiSession, rect: Rect, width: number): void {
   ui.box(rect, COLOURS.panel);
   const left = rect.x + PAD_X;
   let top = rect.y + PAD_Y;
@@ -202,7 +218,7 @@ function midiMenu(ui, midi, rect, width) {
   }
 }
 
-function midiStatusLines(midi) {
+function midiStatusLines(midi: MidiSession): StatusLine[] {
   const controller = midi.controller;
   const last = midi.last;
   return [
@@ -213,10 +229,10 @@ function midiStatusLines(midi) {
       ? [`move a control for ${targetName(midi.learn)}`, COLOURS.warn]
       : ["click a name, then move a knob or pad", COLOURS.muted],
     last && [`last ${last.kind} ${last.control} = ${last.value}`, COLOURS.muted],
-  ].filter(Boolean);
+  ].filter((line): line is StatusLine => Boolean(line));
 }
 
-function midiRow(ui, midi, target, x, y) {
+function midiRow(ui: Ui, midi: MidiSession, target: string, x: number, y: number): void {
   const middle = y + ROW / 2;
   const name = { x, y: y + 1, w: NAME_W, h: ITEM };
   if (ui.button(name, midi.learn === target ? "..." : targetName(target))) midi.learn = target;

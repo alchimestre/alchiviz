@@ -1,8 +1,9 @@
 // The fold's clock, mood, slider tracks, wander and the uniforms the shader runs on.
-import { clamp, smoothstep01 } from "./signal.js";
-import { CENTRES, CYCLE_SECONDS } from "./mandelbrot.js";
+import { clamp, smoothstep01, type Levels } from "./signal.ts";
+import { CENTRES, CYCLE_SECONDS } from "./mandelbrot.ts";
 
 export const FOLDS = { tunnel: 1, rings: 2, mandelbrot: 3 };
+export type FoldName = keyof typeof FOLDS;
 
 const RINGS_DEFAULT = 1.375;
 const KICK_PUSH = 0.8;
@@ -36,22 +37,29 @@ export const tracks = {
   gate: { min: 0, max: 8 },
   kick: { min: 0, max: 1 },
 };
-export const PARAMETERS = Object.keys(tracks);
+export type Parameter = keyof typeof tracks;
+export type Sliders = Record<Parameter, number>;
+export const PARAMETERS = Object.keys(tracks) as Parameter[];
 export const DEFAULT_WANDER_INTENSITY = 0.45;
 
 export const defaultSliders = () => ({
   speed: 1, window: 1, lanes: RINGS_DEFAULT, colour: 0, blur: 0, mirror: 4, gate: 0, kick: 1,
 });
 
-export const defaultToggles = () => ({ fold: true, continuous: false, spin: true, mirrors: true, kick: true });
+export type Toggles = { fold: boolean; continuous: boolean; spin: boolean; mirrors: boolean; kick: boolean };
+export const defaultToggles = (): Toggles => ({ fold: true, continuous: false, spin: true, mirrors: true, kick: true });
 
-export function fraction(track, held) {
+export type Stage = keyof Toggles;
+
+type Track = { min: number; max: number; geometric?: boolean; whole?: boolean };
+
+export function fraction(track: Track, held: number) {
   const inside = clamp(held, track.min, track.max);
   if (track.geometric) return Math.log(inside / track.min) / Math.log(track.max / track.min);
   return (inside - track.min) / (track.max - track.min);
 }
 
-export function trackValue(track, position) {
+export function trackValue(track: Track, position: number) {
   const at = clamp(position, 0, 1);
   if (track.geometric) return track.min * (track.max / track.min) ** at;
   const linear = track.min + at * (track.max - track.min);
@@ -59,7 +67,7 @@ export function trackValue(track, position) {
 }
 
 // Enabled sliders drift around their base position, reflected at the track ends.
-export function applyWander(base, enabled, intensity, time) {
+export function applyWander(base: Sliders, enabled: ReadonlySet<string>, intensity: number, time: number): Sliders {
   const animated = { ...base };
   if (intensity === 0) return animated;
   PARAMETERS.forEach((parameter, index) => {
@@ -72,7 +80,7 @@ export function applyWander(base, enabled, intensity, time) {
   return animated;
 }
 
-function wander(time, limit) {
+function wander(time: number, limit: number) {
   const steps = time / WANDER_PERIOD;
   const epoch = Math.floor(steps);
   const eased = smoothstep01(steps - epoch);
@@ -82,18 +90,18 @@ function wander(time, limit) {
 
 const MANTISSA_SHIFT = 11n;
 const MANTISSA_SCALE = 2 ** 53;
-const wanderGoal = (epoch) => (Number(seeded(epoch) >> MANTISSA_SHIFT) / MANTISSA_SCALE) * 2 - 1;
+const wanderGoal = (epoch: number) => (Number(seeded(epoch) >> MANTISSA_SHIFT) / MANTISSA_SCALE) * 2 - 1;
 
 // Splitmix64 over the epoch.
-export function seeded(epoch) {
-  const u64 = (value) => BigInt.asUintN(64, value);
+export function seeded(epoch: number) {
+  const u64 = (value: bigint) => BigInt.asUintN(64, value);
   let z = u64(BigInt(epoch) + 0x9e3779b97f4a7c15n);
   z = u64((z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n);
   z = u64((z ^ (z >> 27n)) * 0x94d049bb133111ebn);
   return z ^ (z >> 31n);
 }
 
-export function mood(time) {
+export function mood(time: number) {
   const rate = 1.05 + 0.2 * Math.sin(time * 0.37 + MOOD_PHASE) + 0.05 * Math.sin(time * 0.11 + MOOD_PHASE * 1.9);
   const flip = (seeded(Math.floor(time / MOOD_FLIP_PERIOD)) & 1n) === 0n ? 1 : -1;
   return { rate, spin: flip * (0.35 + 0.2 * Math.sin(time * 0.23 + MOOD_PHASE)) };
@@ -104,13 +112,13 @@ export class Clock {
   rush = 0;
   turn = 0;
 
-  advance(seconds, moodAt) {
+  advance(seconds: number, moodAt: { rate: number; spin: number }) {
     this.rush += seconds * moodAt.rate;
     this.turn += seconds * moodAt.spin;
   }
 }
 
-export function beat(low, kick, amount, enabled) {
+export function beat(low: number, kick: number, amount: number, enabled: boolean) {
   if (!enabled) return { rings: 0, pump: 0, pace: 1 };
   return {
     rings: RING_PUSH * low * amount,
@@ -119,11 +127,13 @@ export function beat(low, kick, amount, enabled) {
   };
 }
 
+type Motion = { lanes: number; kick: number };
+
 // Lane and kick motion while mandelbrot runs, bounded per second.
 export class FractalMotion {
-  values = null;
+  values: Motion | null = null;
 
-  update(seconds, goal) {
+  update(seconds: number, goal: Motion | null) {
     if (!goal) {
       this.values = null;
       return;
@@ -137,13 +147,23 @@ export class FractalMotion {
   }
 }
 
-const approach = (previous, target, limit) => previous + clamp(target - previous, -limit, limit);
+const approach = (previous: number, target: number, limit: number) => previous + clamp(target - previous, -limit, limit);
 
-const zoomPhase = (rush) => (((rush % ROUTE_SECONDS) + ROUTE_SECONDS) % ROUTE_SECONDS) / CYCLE_SECONDS;
+const zoomPhase = (rush: number) => (((rush % ROUTE_SECONDS) + ROUTE_SECONDS) % ROUTE_SECONDS) / CYCLE_SECONDS;
 const FLAT = 0;
 
+type Shape = { fold: FoldName; ringCount: number; heart: number; pump: number; mirrors: number };
+
+type UniformInput = {
+  size: [number, number];
+  canvas: number[];
+  clock: Clock;
+  shape: Shape;
+  toggles: Toggles;
+};
+
 // The shader's uniforms, with switched-off stages flattened out.
-export function uniforms({ size, canvas, clock, shape, toggles }) {
+export function uniforms({ size, canvas, clock, shape, toggles }: UniformInput) {
   const spinning = toggles.spin;
   const pushing = toggles.kick;
   const kickPush = shape.fold === "mandelbrot" ? MANDELBROT_KICK_PUSH : KICK_PUSH;
@@ -165,8 +185,10 @@ export function uniforms({ size, canvas, clock, shape, toggles }) {
   };
 }
 
+type ShapeInput = { fold: FoldName; animated: Sliders; levels: Levels; fractal: FractalMotion; toggles: Toggles };
+
 // The virtual canvas the fold is laid out on: the first window size, scaled.
-export function foldShape({ fold, animated, levels, fractal, toggles }) {
+export function foldShape({ fold, animated, levels, fractal, toggles }: ShapeInput) {
   const kicked = beat(levels.lowLevel, levels.kick, animated.kick, toggles.kick);
   const motion = fractal.values;
   const swell = motion ? 1 : Math.max(MIN_SWELL, 1 + kicked.pump);
