@@ -59,13 +59,81 @@ fn bounced(v: f32, extent: f32) -> f32 {
   return folded;
 }
 
+// Every law maps a pixel offset from the centre to (depth coordinate, angle, winding); bend does the rest.
+// Winding is the depth a law adds by angle alone; bend leaves it out of spin and ring shift, or the atan2 seam shows.
+fn law_map(q: vec2f, half_min: f32) -> vec3f {
+  switch i32(round(u.fold_kind)) {
+    case 2: { return vec3f(length(q) / half_min, atan2(q.y, q.x), 0.0); }
+    case 3: { return spiral_map(q, half_min); }
+    case 4: { return vec3f(polygon_map(q, half_min), 0.0); }
+    case 5: { return vec3f(corridor_map(q, half_min), 0.0); }
+    case 6: { return vec3f(twin_map(q, half_min), 0.0); }
+    case 7: { return vec3f(ripple_map(q, half_min), 0.0); }
+    default: { return vec3f(tunnel_map(q, half_min), 0.0); }
+  }
+}
+
+fn tunnel_map(q: vec2f, half_min: f32) -> vec2f {
+  return vec2f(log(length(q) / half_min + 0.01), atan2(q.y, q.x));
+}
+
+// Whole rings per turn, so the depth steps by whole rings at the atan2 seam.
+const spiral_arms: f32 = 2.0;
+
+fn spiral_map(q: vec2f, half_min: f32) -> vec3f {
+  let angle = atan2(q.y, q.x);
+  let winding = spiral_arms * angle / tau;
+  let radial = log(length(q) / half_min + 0.01);
+  return vec3f(radial + winding / u.ring_count, angle, winding);
+}
+
+const polygon_sides: f32 = 6.0;
+const polygon_depth_floor: f32 = 0.01;
+fn polygon_map(q: vec2f, half_min: f32) -> vec2f {
+  let sector = tau / polygon_sides;
+  let angle = atan2(q.y, q.x);
+  let in_sector = angle - sector * floor(angle / sector);
+  let edge_distance = length(q) * cos(in_sector - sector * 0.5);
+  return vec2f(log(edge_distance / half_min + polygon_depth_floor), angle);
+}
+
+const corridor_horizon_eps: f32 = 0.01;
+const corridor_horizon_px: f32 = 1.0;
+fn corridor_map(q: vec2f, half_min: f32) -> vec2f {
+  let height = abs(q.y);
+  let depth = log(height / half_min + corridor_horizon_eps);
+  let lateral = atan2(q.x, height + corridor_horizon_px);
+  return vec2f(depth, lateral);
+}
+
+const twin_focus_fraction: f32 = 0.5;
+const twin_epsilon_px: f32 = 1.0;
+
+fn twin_map(q: vec2f, half_min: f32) -> vec2f {
+  let focus_offset = twin_focus_fraction * half_min;
+  let focus_a = vec2f(-focus_offset, 0.0);
+  let focus_b = vec2f(focus_offset, 0.0);
+  let to_a = q - focus_a;
+  let to_b = q - focus_b;
+  let depth = log((length(to_a) + twin_epsilon_px) / (length(to_b) + twin_epsilon_px));
+  let angle = atan2(to_a.x * to_b.y - to_a.y * to_b.x, dot(to_a, to_b));
+  return vec2f(depth, angle);
+}
+
+const ripple_wavelength: f32 = 0.5;
+const ripple_amplitude: f32 = 0.15;
+const ripple_angle_scale: f32 = 1.5;
+fn ripple_map(q: vec2f, half_min: f32) -> vec2f {
+  let along = q.x / half_min;
+  let wave = ripple_amplitude * sin(tau * along / ripple_wavelength);
+  return vec2f(q.y / half_min + wave, along * ripple_angle_scale);
+}
+
 fn bend(p: vec2f) -> vec2f {
   let centre = u.size * 0.5;
   let q = p - centre;
   let half_min = min(u.canvas.x, u.canvas.y) * 0.5;
-  let radius = length(q);
-  let radial = select(log(radius / half_min + 0.01), radius / half_min, u.fold_kind > 1.5);
-  let mapped = vec2f(radial, atan2(q.y, q.x));
+  let mapped = law_map(q, half_min);
 
   let depth = mapped.x * u.ring_count - u.rush_phase - u.heart * u.kick_push;
   let level = floor(depth);
@@ -75,7 +143,7 @@ fn bend(p: vec2f) -> vec2f {
   if (parity < 0.0) { parity += 2.0; }
   let band = select(1.0 - eased, eased, parity < 1.0);
 
-  let turned_angle = mapped.y + u.turn_phase * u.spin_rate + depth * u.ring_shift;
+  let turned_angle = mapped.y + u.turn_phase * u.spin_rate + (depth - mapped.z) * u.ring_shift;
   var angle = turned_angle;
   if (u.mirrors > 1.0) {
     let sector = tau / u.mirrors;
@@ -92,7 +160,7 @@ fn bend(p: vec2f) -> vec2f {
   let reach = half_min * lane_band;
   let lane = vec2f(abs(cos(angle)) * reach, abs(sin(angle)) * reach);
 
-  let turned = level * u.spin;
+  let turned = (level - mapped.z) * u.spin;
   let source = centre + vec2f(lane.x * cos(turned) - lane.y * sin(turned), lane.x * sin(turned) + lane.y * cos(turned));
   return vec2f(bounced(source.x, u.size.x), bounced(source.y, u.size.y));
 }
@@ -103,9 +171,44 @@ fn sample_at(p: vec2f) -> vec4f {
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   var base = textureSampleLevel(picture, picked, uv, 0.0);
-  if (u.fold_kind > 0.5) { base = folded(vec2f(uv.x, 1.0 - uv.y) * u.size); }
+  let p = vec2f(uv.x, 1.0 - uv.y) * u.size;
+  if (u.fold_kind > 0.5) { base = folded(p); }
+  if (i32(round(u.fold_kind)) == corridor_kind) { base = vec4f(glass(p, base.rgb), 1.0); }
   if (u.shimmer <= 0.0) { return base; }
   return vec4f(sheen(base.rgb, uv), 1.0);
+}
+
+// Corridor floor and ceiling as glass panes: each pane bends the fold like a pillow lens,
+// splits it slightly into colours, mirrors the opposite surface toward the horizon and lights up on its seams.
+const corridor_kind = 5;
+const glass_panes_per_ring = 0.5;
+const glass_lateral_panes = 1.5;
+const glass_refraction_px = 22.0;
+const glass_dispersion = 0.4;
+const glass_tint = vec3f(0.80, 0.94, 1.0);
+const glass_reflection = 0.6;
+const glass_fresnel_power = 4.0;
+const glass_seam_width = 0.05;
+const glass_seam_gain = 0.5;
+
+fn glass(p: vec2f, through: vec3f) -> vec3f {
+  let centre = u.size * 0.5;
+  let q = p - centre;
+  let half_min = min(u.canvas.x, u.canvas.y) * 0.5;
+  let height = abs(q.y) + corridor_horizon_px;
+  let nearness = min(height / half_min, 1.0);
+  let along = (log(height / half_min) * u.ring_count - u.rush_phase) * glass_panes_per_ring;
+  let pane = fract(vec2f(q.x / height * glass_lateral_panes, along));
+  let bulge = (pane - 0.5) * 2.0;
+  let offset = bulge * glass_refraction_px * nearness;
+  let red = sample_at(p + offset * (1.0 + glass_dispersion)).r;
+  let blue = sample_at(p + offset * (1.0 - glass_dispersion)).b;
+  let transmitted = vec3f(red, through.g, blue) * glass_tint;
+  let mirrored = sample_at(vec2f(p.x, u.size.y - p.y) + offset).rgb;
+  let fresnel = pow(1.0 - nearness, glass_fresnel_power) * glass_reflection;
+  let edge = min(min(pane.x, 1.0 - pane.x), min(pane.y, 1.0 - pane.y));
+  let seam = (1.0 - smoothstep(0.0, glass_seam_width, edge)) * glass_seam_gain * nearness;
+  return mix(transmitted, mirrored, fresnel) + vec3f(seam);
 }
 
 // Approximate visible wavelengths (micrometres) as display RGB, as on the holographic card.

@@ -2,7 +2,7 @@
   <img src="./assets/readme/hero.svg" width="100%" alt="alchiviz: a live waveform feeding a folded tunnel of coloured rings">
 </p>
 
-alchiviz draws live audio as a scrolling terrain and folds it on the GPU into a tunnel or rings, in the browser or in a native desktop window. Every control sits in one panel and can be bound to a MIDI controller.
+alchiviz draws live audio as a scrolling terrain and folds it on the GPU into a tunnel, rings, a spiral or other shapes, in the browser or in a native desktop window. Every control sits in one panel and can be bound to a MIDI controller.
 
 ## Quick start
 
@@ -25,7 +25,7 @@ npm run desktop
 | Flag | Effect |
 |---|---|
 | `--device <name>` | start on the first source whose name contains `<name>`, such as `system output` or `BlackHole` |
-| `--fold tunnel\|rings` | starting fold |
+| `--fold <law>` | starting fold: tunnel, rings, spiral, polygon, corridor, twin or ripple |
 | `--list-devices` | print recording devices and exit |
 | `--list-midi` | print MIDI inputs and exit |
 
@@ -67,7 +67,7 @@ flowchart LR
 | `h` | hide or show the panel |
 | **knobs** | speed, window, lanes, colour, mirror, gate, kick, glow (bloom around bright lines; 0 turns the extra passes off), shimmer (holographic foil: rainbow stripes and a light band sweeping at the music's pace, pearl tint, sparkle; flashes on kicks) |
 | **wander** | ticked knobs drift on their own, as far as **intensity** allows; each row shows the knob's live value |
-| **stages** | switch fold, continuous lanes, spin, mirrors and kick; pick **tunnel** or **rings** |
+| **stages** | pick a **fold**: tunnel, rings, spiral, polygon (hexagonal walls), corridor (glass floor and ceiling to a horizon), twin (two vortices) or ripple (wavy bands, no centre); switch fold, continuous lanes, spin, mirrors and kick |
 | **midi** | per target: first button arms learn (move a knob or pad next), second flips latch/toggle, **clear** unbinds |
 
 MIDI bindings are kept in the browser's `localStorage` under `alchiviz.midi`.

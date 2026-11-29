@@ -1,7 +1,7 @@
 // The fold's clock, mood, slider tracks, wander and the uniforms the shader runs on.
 import { clamp, smoothstep01, type Levels } from "./signal.ts";
 
-export const FOLDS = { tunnel: 1, rings: 2 };
+export const FOLDS = { tunnel: 1, rings: 2, spiral: 3, polygon: 4, corridor: 5, twin: 6, ripple: 7 };
 export type FoldName = keyof typeof FOLDS;
 
 const RINGS_DEFAULT = 1.375;

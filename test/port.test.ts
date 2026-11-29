@@ -6,7 +6,7 @@ import { Glow } from "../src/glow.ts";
 import { Agc, Ring } from "../src/signal.ts";
 import { BAR_FLOATS, MAX_BARS, terrainBars } from "../src/wave.ts";
 import { Resampler } from "../desktop/capture.ts";
-import { type FoldName, Clock, beat, defaultSliders, defaultToggles, seeded, uniforms } from "../src/fold.ts";
+import { type FoldName, Clock, FOLDS, beat, defaultSliders, defaultToggles, seeded, uniforms } from "../src/fold.ts";
 import { FOLD_WGSL } from "../src/shader.ts";
 import { Bindings, Controller, PRESS_GAP_MS, type Sink, apply, parseLine, parseMessage } from "../src/midi.ts";
 
@@ -57,7 +57,7 @@ test("the fold shader binds and draws every mapping", async () => {
     const picture = texture(gpu, { kind: "2d", size: [8, 8], format: "rgba8unorm", usage: ["texture_binding", "copy_dst"] });
     const output = target(gpu, { size: [8, 8], format: "rgba8unorm" });
     fold.set({ picture, picked: sampler(gpu) });
-    const kinds: FoldName[] = ["tunnel", "rings"];
+    const kinds = Object.keys(FOLDS) as FoldName[];
     for (const kind of kinds) {
       const shape = { fold: kind, ringCount: 1.375, heart: 0, pump: 1, mirrors: defaultSliders().mirror, shimmer: defaultSliders().shimmer };
       fold.set({ u: uniforms({ size: [8, 8], canvas: [8, 8], clock: new Clock(), shape, toggles: defaultToggles() }) });

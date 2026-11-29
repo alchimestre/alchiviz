@@ -29,8 +29,8 @@ export class Panel {
   constructor(app: App) {
     this.pane.registerPlugin(Essentials);
     this.input(app);
-    this.knobs(app.state);
     this.stages(app.state);
+    this.knobs(app.state);
     this.midi(app.midi);
   }
 
@@ -101,12 +101,12 @@ export class Panel {
 
   stages(state: PanelState): void {
     const folder = this.pane.addFolder({ title: "stages" });
+    const law = folder.addBinding(state, "fold", { label: "fold", options: Object.fromEntries(LAWS.map((name) => [name, name])) });
+    this.updates.push(() => setDisabled(law, !state.toggles.fold));
     for (const stage of STAGES) {
       const toggle = folder.addBinding(state.toggles, stage);
       this.updates.push(() => setDisabled(toggle, !stageAvailable(stage, state.toggles)));
     }
-    const law = folder.addBinding(state, "fold", { label: "law", options: Object.fromEntries(LAWS.map((name) => [name, name])) });
-    this.updates.push(() => setDisabled(law, !state.toggles.fold));
   }
 
   // Each row: arm learn, flip latch/toggle, clear. The next control that moves takes an armed row.
