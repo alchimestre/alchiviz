@@ -1,10 +1,9 @@
-// Controller input, the binding table and its config file, and the lights
+// Controller input, the binding table and its saved text, and the lights
 // written back to the controller.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import type { Input as MidiInput, Output as MidiOutput } from "@julusian/midi";
 import { FOLDS, PARAMETERS, trackValue, tracks, type FoldName, type Parameter, type Sliders, type Stage, type Toggles } from "./fold.ts";
 import { STAGES } from "./stages.ts";
+
+const STORAGE_KEY = "alchiviz.midi";
 
 export type Signature = { kind: "cc" | "note"; channel: number | null; control: number };
 export type Message = { kind: "cc" | "note"; channel: number; control: number; value: number };
@@ -207,28 +206,6 @@ export function colourOf(binding: Binding, sink: Sink): "lit" | "off" | null {
   return switched(binding.target, sink) ? "lit" : "off";
 }
 
-export function configFile(name: string, environment: NodeJS.ProcessEnv = process.env): string | null {
-  if (environment.XDG_CONFIG_HOME) return join(environment.XDG_CONFIG_HOME, "alchiviz", name);
-  return environment.HOME ? join(environment.HOME, ".config", "alchiviz", name) : null;
-}
-
-export function loadBindings(path: string): Bindings {
-  try {
-    return Bindings.parse(readFileSync(path, "utf8"));
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return new Bindings();
-    throw error;
-  }
-}
-
-// Atomic, so a crash mid-write cannot truncate the bindings.
-export function saveBindings(path: string, bindings: Bindings): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = `${path}.tmp`;
-  writeFileSync(temporary, bindings.text());
-  renameSync(temporary, path);
-}
-
 // The bindings, the learn state and the lights, driven once per frame.
 export class MidiSession {
   learn: string | null = null;
@@ -236,21 +213,25 @@ export class MidiSession {
   status: string | null = null;
   lightsDueMs = 0;
   controller: Controller | null;
-  path: string | null;
+  storage: Storage;
   bindings: Bindings;
 
-  constructor(controller: Controller | null, path: string | null) {
+  constructor(controller: Controller | null, storage: Storage) {
     this.controller = controller;
-    this.path = path;
-    this.bindings = path ? loadBindings(path) : new Bindings();
-    if (!path) this.status = "no config directory: set HOME or XDG_CONFIG_HOME";
+    this.storage = storage;
+    this.bindings = Bindings.parse(storage.getItem(STORAGE_KEY) ?? "");
     controller?.prefer(this.bindings.lightsName);
   }
 
-  poll(sink: Sink, nowMs: number): void {
+  // Returns whether any message arrived, so the caller knows the state may have moved.
+  poll(sink: Sink, nowMs: number): boolean {
     const controller = this.controller;
-    if (!controller) return;
-    for (let message = controller.next(); message; message = controller.next()) this.receive(message, sink, nowMs);
+    if (!controller) return false;
+    let received = false;
+    for (let message = controller.next(); message; message = controller.next()) {
+      this.receive(message, sink, nowMs);
+      received = true;
+    }
     this.syncLights(sink, nowMs, false);
     // Remember the device the lights reached, so the next run starts on it.
     if (controller.destination && this.bindings.lightsName !== controller.destination) {
@@ -262,6 +243,7 @@ export class MidiSession {
       this.lightsDueMs = 0;
       this.syncLights(sink, nowMs, true);
     }
+    return received;
   }
 
   receive(message: Message, sink: Sink, nowMs: number): void {
@@ -298,49 +280,56 @@ export class MidiSession {
   }
 
   save(): void {
-    if (!this.path) return;
     try {
-      saveBindings(this.path, this.bindings);
+      this.storage.setItem(STORAGE_KEY, this.bindings.text());
       this.status = null;
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       console.error(`cannot save midi bindings: ${detail}`);
-      this.status = "could not write the midi config";
+      this.status = "could not save the midi bindings";
     }
   }
 }
 
-// Every MIDI source, opened at once, and one output for the lights.
+// Every MIDI source, listened to at once, and one output for the lights.
 export class Controller {
   queue: { message: Message; origin: string }[] = [];
-  inputs: MidiInput[] = [];
-  sources: string[] = [];
   recent: { control: number; value: number; atMs: number }[] = [];
   origin: string | null = null;
-  destination: string | null = null;
   wanted: string | null = null;
   resolveTriedMs = -Infinity;
-  output: MidiOutput;
+  output: MIDIOutput | null = null;
+  access: MIDIAccess;
 
-  constructor({ Input, Output }: { Input: typeof MidiInput; Output: typeof MidiOutput }) {
-    Input.getPortNames().forEach((name, index) => {
-      const input = new Input();
-      input.on("message", (_delta, bytes) => {
-        const message = parseMessage(bytes);
-        if (message) this.queue.push({ message, origin: name });
-      });
-      input.openPort(index);
-      this.inputs.push(input);
-      this.sources.push(name);
-    });
-    this.output = new Output();
+  constructor(access: MIDIAccess) {
+    this.access = access;
+    this.listen();
+    // A controller plugged in later starts sending without a reload.
+    access.addEventListener("statechange", () => this.listen());
+  }
+
+  get sources(): string[] {
+    return [...this.access.inputs.values()].map(portName);
+  }
+
+  get destination(): string | null {
+    return this.output && portName(this.output);
+  }
+
+  listen(): void {
+    for (const input of this.access.inputs.values()) {
+      input.onmidimessage = (event) => {
+        const message = event.data ? parseMessage([...event.data]) : null;
+        if (message) this.queue.push({ message, origin: portName(input) });
+      };
+    }
   }
 
   next(): Message | null {
     const entry = this.queue.shift();
     if (!entry) return null;
     // A different device is playing: its pair takes the lights.
-    if (entry.origin !== this.origin) this.destination = null;
+    if (entry.origin !== this.origin) this.output = null;
     this.origin = entry.origin;
     return entry.message;
   }
@@ -360,49 +349,41 @@ export class Controller {
   prefer(name: string | null): void {
     if (name && name !== this.wanted) {
       this.wanted = name;
-      this.destination = null;
+      this.output = null;
     }
   }
 
   // Returns false when there is nowhere to send, so the caller does not remember a light it never set.
   send(signature: Signature, colour: "lit" | "off", nowMs: number): boolean {
-    if (this.destination === null && nowMs - this.resolveTriedMs >= RESOLVE_RETRY_MS) {
+    if (this.output === null && nowMs - this.resolveTriedMs >= RESOLVE_RETRY_MS) {
       this.resolveTriedMs = nowMs;
       this.resolve();
     }
-    if (this.destination === null) return false;
+    if (this.output === null) return false;
     const status = signature.kind === "cc" ? CONTROL_CHANGE : NOTE_ON | (signature.channel ?? 0);
     const value = COLOUR_VALUE[colour];
-    this.output.sendMessage([status, signature.control, value]);
+    this.output.send([status, signature.control, value]);
     this.recent = [...this.recent.slice(1 - RECENT_LIGHTS), { control: signature.control, value, atMs: nowMs }];
     return true;
   }
 
   // The named destination, else the one sharing the longest name prefix with the playing source.
   resolve(): void {
-    const names = Array.from({ length: this.output.getPortCount() }, (_, index) => this.output.getPortName(index));
-    let best = this.wanted === null ? -1 : names.indexOf(this.wanted);
-    if (best < 0) {
-      let bestShared = MIN_SHARED_PREFIX;
-      const origins = this.origin ? [this.origin] : this.sources;
-      names.forEach((name, index) => {
-        for (const origin of origins) {
-          const shared = commonPrefix(origin, name);
-          if (shared > bestShared) [bestShared, best] = [shared, index];
-        }
-      });
+    const outputs = [...this.access.outputs.values()];
+    let best = outputs.find((output) => portName(output) === this.wanted) ?? null;
+    let bestShared = MIN_SHARED_PREFIX;
+    const origins = this.origin ? [this.origin] : this.sources;
+    for (const output of best ? [] : outputs) {
+      for (const origin of origins) {
+        const shared = commonPrefix(origin, portName(output));
+        if (shared > bestShared) [bestShared, best] = [shared, output];
+      }
     }
-    if (best < 0) return;
-    if (this.output.isPortOpen()) this.output.closePort();
-    this.output.openPort(best);
-    this.destination = names[best];
-  }
-
-  close() {
-    for (const input of this.inputs) input.closePort();
-    if (this.output.isPortOpen()) this.output.closePort();
+    this.output = best;
   }
 }
+
+const portName = (port: MIDIPort) => port.name ?? port.id;
 
 function commonPrefix(left: string, right: string): number {
   let shared = 0;

@@ -39,7 +39,6 @@ struct Uniforms {
 @group(0) @binding(1) var picture: texture_2d<f32>;
 @group(0) @binding(2) var picked: sampler;
 @group(0) @binding(3) var<storage, read> orbits: array<vec2f>;
-@group(0) @binding(4) var overlay: texture_2d<f32>;
 
 fn bounced(v: f32, extent: f32) -> f32 {
   if (extent <= 0.0) { return v; }
@@ -143,12 +142,9 @@ fn sample_at(p: vec2f, incoming: bool) -> vec4f {
   return textureSampleLevel(picture, picked, bend(p, incoming) / u.size, 0.0);
 }
 
-// The panel is drawn over the frame, unfolded, so it stays sharp.
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
-  let panel = textureSampleLevel(overlay, picked, uv, 0.0);
-  var frame = textureSampleLevel(picture, picked, uv, 0.0);
-  if (u.fold_kind > 0.5) { frame = folded(vec2f(uv.x, 1.0 - uv.y) * u.size); }
-  return vec4f(mix(frame.rgb, panel.rgb, panel.a), 1.0);
+  if (u.fold_kind > 0.5) { return folded(vec2f(uv.x, 1.0 - uv.y) * u.size); }
+  return textureSampleLevel(picture, picked, uv, 0.0);
 }
 
 // p is bottom-up, as the Metal shader's clip-space uv: the fold is not symmetric in y.

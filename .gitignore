@@ -1,7 +1,4 @@
-.zig-cache/
-zig-out/
-zig-pkg/
-.tool-versions
+node_modules/
+dist/
 
 .truthiness/canonical.jsonl
-node/node_modules/

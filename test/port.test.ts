@@ -8,8 +8,6 @@ import { type FoldName, Clock, FractalMotion, beat, defaultSliders, defaultToggl
 import { referenceOrbits } from "../src/mandelbrot.ts";
 import { FOLD_WGSL } from "../src/shader.ts";
 import { Bindings, PRESS_GAP_MS, type Sink, apply, parseLine, parseMessage } from "../src/midi.ts";
-import { createCanvas } from "@napi-rs/canvas";
-import { Ui } from "../src/ui.ts";
 
 test("splitmix64 matches the reference output for seed 0", () => {
   assert.equal(seeded(0), 0xe220a8397b1dcdafn);
@@ -57,7 +55,7 @@ test("the fold shader binds and draws every mapping", async () => {
     const orbits = referenceOrbits();
     const orbitBuffer = storage(gpu, orbits.byteLength, "read");
     orbitBuffer.write(orbits);
-    fold.set({ picture, overlay: picture, picked: sampler(gpu), orbits: orbitBuffer });
+    fold.set({ picture, picked: sampler(gpu), orbits: orbitBuffer });
     const kinds: FoldName[] = ["tunnel", "rings", "mandelbrot"];
     for (const kind of kinds) {
       const shape = { fold: kind, ringCount: 1.375, heart: 0, pump: 1, mirrors: defaultSliders().mirror };
@@ -121,21 +119,4 @@ test("one knob drives a slider and the master intensity at once", () => {
   apply(bindings, knob, state, 0);
   assert.equal(state.sliders.mirror, 32);
   assert.equal(state.intensity, 1);
-});
-
-test("clicking a menu's own button closes the open menu", () => {
-  const ui = new Ui();
-  const context = createCanvas(200, 200).getContext("2d");
-  const button = { x: 0, y: 0, w: 40, h: 20 };
-  const menu = { x: 0, y: 20, w: 100, h: 100 };
-  const clickButton = () => {
-    ui.press(10, 10);
-    ui.release();
-    ui.begin(context);
-    if (ui.button(button, "midi")) ui.open("midi", menu);
-  };
-  clickButton();
-  assert.ok(ui.isOpen("midi"));
-  clickButton();
-  assert.ok(!ui.isOpen("midi"));
 });
