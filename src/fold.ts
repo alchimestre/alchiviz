@@ -5,6 +5,7 @@ export const FOLDS = { tunnel: 1, rings: 2 };
 export type FoldName = keyof typeof FOLDS;
 
 const RINGS_DEFAULT = 1.375;
+const DEFAULT_GLOW = 0.6;
 const KICK_PUSH = 0.8;
 const RING_PUSH = 1.1;
 const WINDOW_PUMP = 0.12;
@@ -30,6 +31,7 @@ export const tracks = {
   mirror: { min: 1, max: 32, whole: true },
   gate: { min: 0, max: 8 },
   kick: { min: 0, max: 1 },
+  glow: { min: 0, max: 2 },
 };
 export type Parameter = keyof typeof tracks;
 export type Sliders = Record<Parameter, number>;
@@ -37,7 +39,7 @@ export const PARAMETERS = Object.keys(tracks) as Parameter[];
 export const DEFAULT_WANDER_INTENSITY = 0.45;
 
 export const defaultSliders = () => ({
-  speed: 1, window: 1, lanes: RINGS_DEFAULT, colour: 0, blur: 0, mirror: 4, gate: 0, kick: 1,
+  speed: 1, window: 1, lanes: RINGS_DEFAULT, colour: 0, blur: 0, mirror: 4, gate: 0, kick: 1, glow: DEFAULT_GLOW,
 });
 
 export type Toggles = { fold: boolean; continuous: boolean; spin: boolean; mirrors: boolean; kick: boolean };

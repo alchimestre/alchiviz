@@ -47,7 +47,7 @@ flowchart LR
 | Input | Effect |
 |---|---|
 | `h` | hide or show the panel |
-| **knobs** | speed, window, lanes, colour, blur, mirror, gate, kick |
+| **knobs** | speed, window, lanes, colour, blur, mirror, gate, kick, glow (bloom around bright lines; 0 turns the extra passes off) |
 | **wander** | how far each ticked knob drifts on its own |
 | **stages** | switch fold, continuous lanes, spin, mirrors and kick; pick **tunnel** or **rings** |
 | **midi** | per target: first button arms learn (move a knob or pad next), second flips latch/toggle, **clear** unbinds |
@@ -80,6 +80,7 @@ npm run dev
 | `src/midi.ts` | Web MIDI input, bindings, learn, controller lights |
 | `src/signal.ts`, `src/wave.ts` | gain control, levels, terrain raster |
 | `src/fold.ts`, `src/shader.ts`, `src/stages.ts` | fold parameters, WGSL fold, stage availability |
+| `src/glow.ts` | bloom passes: bright, blur at half and quarter size, composite |
 
 ## Limits
 

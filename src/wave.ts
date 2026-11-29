@@ -13,7 +13,10 @@ const HEAT_STOPS = [
   [0xff, 0x45, 0x2a],
 ];
 const COLUMNS = 240;
-const LAYERS = 18;
+const LAYERS = 26;
+// Baselines as a fraction of the height, top to bottom: the far layer sits highest.
+const FAR_BASELINE = 0.18;
+const NEAR_BASELINE = 0.88;
 const MAX_SOFTEN = 24;
 const NORMALISE_FLOOR = 0.08;
 const BYTES_PER_PIXEL = 4;
@@ -35,10 +38,11 @@ export function drawSource(
   for (let layer = 0; layer < LAYERS; layer++) {
     const depth = layer / (LAYERS - 1);
     const scale = 0.55 + 0.45 * depth;
-    const gain = height * 0.3 * (0.65 + 0.35 * depth);
     const barWidth = (width / COLUMNS) * scale;
     const inset = (width - barWidth * COLUMNS) / 2;
-    const baseline = height * (0.42 + 0.46 * depth);
+    const baseline = height * (FAR_BASELINE + (NEAR_BASELINE - FAR_BASELINE) * depth);
+    // The far layers sit near the top; a full-height peak would leave the frame.
+    const gain = Math.min(baseline, height * 0.3 * (0.65 + 0.35 * depth));
     const dim = mix(BACKGROUND, WHITE, 0.75 + 0.25 * depth);
 
     for (let index = 0; index < COLUMNS; index++) {

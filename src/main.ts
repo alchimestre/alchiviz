@@ -3,6 +3,7 @@ import { prepareShader } from "@vgpu/wgsl/prepare";
 import { Capture, SAMPLE_RATE } from "./capture.ts";
 import { Levels, column } from "./signal.ts";
 import { drawSource } from "./wave.ts";
+import { Glow } from "./glow.ts";
 import {
   Clock, DEFAULT_WANDER_INTENSITY, applyWander, beat, defaultSliders, defaultToggles, foldShape, mood, uniforms,
 } from "./fold.ts";
@@ -89,6 +90,7 @@ async function start(view: HTMLCanvasElement): Promise<void> {
   const output = surface(gpu, view, { dpr: 1 });
   const fold = effect(gpu, prepareShader(FOLD_WGSL), { label: "fold" });
   fold.set({ picked: sampler(gpu, { minFilter: "linear", magFilter: "linear" }) });
+  const glow = new Glow(gpu);
   let picture: Picture | null = null;
   let last = performance.now();
   frameLoop(gpu, (frame) => {
@@ -110,7 +112,7 @@ async function start(view: HTMLCanvasElement): Promise<void> {
     const { scale, shape } = foldShape(state);
     const canvasSize = state.base.map((side) => side * scale);
     fold.set({ u: uniforms({ size: [width, height], canvas: canvasSize, clock: state.clock, shape, toggles: state.toggles }) });
-    frame.pass(output, fold);
+    glow.draw(frame, output, fold, state.animated.glow);
   });
 }
 
