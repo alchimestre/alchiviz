@@ -6,7 +6,7 @@ import Foundation
 import Synchronization
 
 let queueSeconds = 2
-let nominalRate = 48_000
+let fallbackRate: Float64 = 48_000
 let drainInterval: TimeInterval = 0.01
 let registrationAttempts = 100
 let registrationPause: useconds_t = 5_000
@@ -94,7 +94,13 @@ while !isListed(aggregate) && attempt < registrationAttempts {
   attempt += 1
 }
 
-let queue = Queue(capacity: queueSeconds * nominalRate)
+// The stream opens with this rate as one float; the samples follow at it.
+let tapRate = property(tap, kAudioTapPropertyFormat, AudioStreamBasicDescription()).map(\.mSampleRate)
+  ?? property(aggregate, kAudioDevicePropertyNominalSampleRate, fallbackRate) ?? fallbackRate
+var header = Float(tapRate)
+FileHandle.standardOutput.write(Data(bytes: &header, count: MemoryLayout<Float>.size))
+
+let queue = Queue(capacity: queueSeconds * Int(tapRate))
 var proc: AudioDeviceIOProcID?
 let created = AudioDeviceCreateIOProcIDWithBlock(&proc, aggregate, nil) { _, input, _, _, _ in
   for buffer in UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input)) {

@@ -5,6 +5,7 @@ import { effect, frame, init, sampler, target, texture } from "vgpu/mock";
 import { Glow } from "../src/glow.ts";
 import { Agc, Ring } from "../src/signal.ts";
 import { BAR_FLOATS, MAX_BARS, terrainBars } from "../src/wave.ts";
+import { Resampler } from "../desktop/capture.ts";
 import { type FoldName, Clock, beat, defaultSliders, defaultToggles, seeded, uniforms } from "../src/fold.ts";
 import { FOLD_WGSL } from "../src/shader.ts";
 import { Bindings, Controller, PRESS_GAP_MS, type Sink, apply, parseLine, parseMessage } from "../src/midi.ts";
@@ -38,6 +39,15 @@ test("a loud capture yields bars inside the picture, silence yields none", () =>
     const [, top, , barHeight] = bars.subarray(at, at + BAR_FLOATS);
     assert.ok(top >= 0 && top + barHeight <= height);
   }
+});
+
+test("the tap resampler turns one second at 44.1 kHz into one second at 48 kHz", () => {
+  const [from, to] = [44_100, 48_000];
+  const resampler = new Resampler(from, to);
+  const out: number[] = [];
+  for (let at = 0; at < from; at++) resampler.push(at / from, (sample) => out.push(sample));
+  assert.ok(Math.abs(out.length - to) <= 1);
+  assert.ok(out.every((sample, at) => at === 0 || sample >= out[at - 1]));
 });
 
 test("the fold shader binds and draws every mapping", async () => {

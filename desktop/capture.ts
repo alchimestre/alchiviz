@@ -22,6 +22,7 @@ export class Capture {
   instance: Sdl.Audio.AudioRecordingInstance | null = null;
   tap: ChildProcess | null = null;
   tapBytes: Buffer[] = [];
+  resampler: Resampler | null = null;
   error: string | null = null;
   buffer = Buffer.alloc(PULL_BYTES);
   samples = new Float32Array(this.buffer.buffer, this.buffer.byteOffset, PULL_BYTES / BYTES_PER_SAMPLE);
@@ -64,6 +65,7 @@ export class Capture {
     this.tap?.kill();
     this.tap = null;
     this.tapBytes = [];
+    this.resampler = null;
     const source = this.sources[index];
     if (source.kind === "tap") this.openTap();
     else {
@@ -76,7 +78,6 @@ export class Capture {
     this.lastSampleMs = 0;
   }
 
-  // shortcut: the tap runs at the output device's rate, taken as 48 kHz; read it from the tap if a 44.1 kHz output drifts.
   openTap(): void {
     const tap = spawn(TAP_PATH, [], { stdio: ["ignore", "pipe", "pipe"] });
     tap.stdout.on("data", (chunk: Buffer) => this.tapBytes.push(chunk));
@@ -106,12 +107,19 @@ export class Capture {
     }
   }
 
-  // A chunk can end mid-sample: the partial bytes wait for the next chunk.
+  // The first float is the tap's rate; a chunk can end mid-sample, and the partial bytes wait.
   pullTap(nowMs: number): void {
     if (this.tapBytes.length === 0) return;
-    const bytes = Buffer.concat(this.tapBytes);
+    let bytes = Buffer.concat(this.tapBytes);
+    if (!this.resampler) {
+      if (bytes.length < BYTES_PER_SAMPLE) return;
+      this.resampler = new Resampler(bytes.readFloatLE(0), SAMPLE_RATE);
+      bytes = bytes.subarray(BYTES_PER_SAMPLE);
+    }
     const whole = bytes.length - (bytes.length % BYTES_PER_SAMPLE);
-    for (let at = 0; at < whole; at += BYTES_PER_SAMPLE) this.ring.push(this.agc.process(bytes.readFloatLE(at), SAMPLE_RATE));
+    for (let at = 0; at < whole; at += BYTES_PER_SAMPLE) {
+      this.resampler.push(bytes.readFloatLE(at), (sample) => this.ring.push(this.agc.process(sample, SAMPLE_RATE)));
+    }
     this.tapBytes = whole < bytes.length ? [bytes.subarray(whole)] : [];
     this.lastSampleMs = nowMs;
   }
@@ -127,5 +135,22 @@ export class Capture {
     this.tap = null;
     tap?.kill();
     this.instance?.close();
+  }
+}
+
+// Linear interpolation from the tap's rate to the ring's, carrying the position across chunks.
+export class Resampler {
+  step: number;
+  phase = 0;
+  last = 0;
+
+  constructor(from: number, to: number) {
+    this.step = from / to;
+  }
+
+  push(sample: number, emit: (sample: number) => void): void {
+    for (; this.phase < 1; this.phase += this.step) emit(this.last + (sample - this.last) * this.phase);
+    this.phase -= 1;
+    this.last = sample;
   }
 }
