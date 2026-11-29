@@ -5,7 +5,7 @@ import type { ButtonGridApi } from "@tweakpane/plugin-essentials";
 import { type FoldName, type Parameter, type Sliders, FOLDS, PARAMETERS, tracks } from "./fold.ts";
 import { type MidiSession, type Sink, TARGET_COLUMNS, isContinuous, signatureLabel, targetName } from "./midi.ts";
 import type { Levels } from "./signal.ts";
-import { type Capture, SAMPLE_RATE } from "./capture.ts";
+import { type Capture, SAMPLE_RATE, SYSTEM_AUDIO } from "./capture.ts";
 import { STAGES, knobAvailable, stageAvailable } from "./stages.ts";
 
 export type PanelState = Sink & { animated: Sliders; levels: Levels };
@@ -19,6 +19,7 @@ const LEARN_CELL = 0;
 const MODE_CELL = 1;
 const CLEAR_CELL = 2;
 const DEFAULT_DEVICE = { text: "default", value: "" };
+const SYSTEM_DEVICE = { text: "system audio (screen share)", value: SYSTEM_AUDIO };
 const LAWS = Object.keys(FOLDS) as FoldName[];
 
 export class Panel {
@@ -49,8 +50,11 @@ export class Panel {
 
   input({ state, capture, selectDevice }: App): void {
     const folder = this.pane.addFolder({ title: "input" });
-    const device = folder.addBlade({ view: "list", label: "device", options: [DEFAULT_DEVICE], value: DEFAULT_DEVICE.value }) as ListBladeApi<string>;
-    device.on("change", (event) => selectDevice(event.value));
+    const device = folder.addBlade({ view: "list", label: "device", options: [DEFAULT_DEVICE, SYSTEM_DEVICE], value: DEFAULT_DEVICE.value }) as ListBladeApi<string>;
+    // Rebuilding the list re-sets the value; reopening on that would prompt the share picker again.
+    device.on("change", (event) => {
+      if (event.value !== capture.selected || !capture.context) selectDevice(event.value);
+    });
     folder.addButton({ title: "listen" }).on("click", () => selectDevice(device.value));
     const readout = {
       get status() {
@@ -71,7 +75,7 @@ export class Panel {
       if (ids === listed) return;
       listed = ids;
       const options = capture.devices.map((entry) => ({ text: entry.label || entry.deviceId, value: entry.deviceId }));
-      device.options = [DEFAULT_DEVICE, ...options];
+      device.options = [DEFAULT_DEVICE, SYSTEM_DEVICE, ...options];
       device.value = capture.selected;
     });
   }

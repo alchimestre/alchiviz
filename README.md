@@ -38,7 +38,7 @@ npm run dev
 | Input | Effect |
 |---|---|
 | `h` | hide or show the panel |
-| **input → device** | pick the recording device; names appear after the first **listen** grant |
+| **input → device** | pick the recording device; names appear after the first **listen** grant. **system audio** opens the screen-share picker: tick **share system audio**, or pick a tab and tick **share tab audio** |
 | **midi** folder | per target: first button arms learn (move a knob or pad next), second flips latch/toggle, **clear** unbinds |
 
 MIDI bindings and the lights destination are saved in the browser's `localStorage` under `alchiviz.midi`, in the `midi.conf` text format.
@@ -59,4 +59,4 @@ MIDI bindings and the lights destination are saved in the browser's `localStorag
 
 - The terrain is drawn on the CPU at CSS-pixel size; Retina displays upscale it.
 - Browsers allow fullscreen only from a click or key press, so a MIDI `fullscreen` pad can be refused.
-- No system-output tap: route audio through a loopback device to visualise playback.
+- System audio is Chrome-only and depends on the OS: Windows and ChromeOS share the whole output; on macOS, if the picker has no system audio box, share a tab or route output through a loopback device such as BlackHole.

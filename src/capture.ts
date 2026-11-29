@@ -4,6 +4,7 @@ import { Agc, Ring } from "./signal.ts";
 export const SAMPLE_RATE = 48_000;
 const STALL_MS = 2000;
 const DEFAULT_DEVICE = "";
+export const SYSTEM_AUDIO = "system";
 // Each render quantum is copied to the main thread; the ring takes it there.
 const TAP_WORKLET = `registerProcessor("tap", class extends AudioWorkletProcessor {
   process([input]) {
@@ -27,7 +28,9 @@ export class Capture {
     this.close();
     // Voice processing would flatten the music the picture follows.
     const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { ...audio, deviceId: { exact: deviceId } } : audio });
+    const stream = deviceId === SYSTEM_AUDIO
+      ? await systemAudio(audio)
+      : await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { ...audio, deviceId: { exact: deviceId } } : audio });
     const context = new AudioContext({ sampleRate: SAMPLE_RATE });
     const moduleUrl = URL.createObjectURL(new Blob([TAP_WORKLET], { type: "text/javascript" }));
     await context.audioWorklet.addModule(moduleUrl);
@@ -59,4 +62,19 @@ export class Capture {
     this.stream = null;
     this.context = null;
   }
+}
+
+// Browsers reach the system output only through screen sharing: the picker's "share system audio" box,
+// or a tab with "share tab audio". The video track is required by the API; it stays live but disabled,
+// since whether audio survives stopping it is untested across browsers.
+async function systemAudio(audio: MediaTrackConstraints): Promise<MediaStream> {
+  // lib.dom does not list Chrome's systemAudio option yet.
+  const options: DisplayMediaStreamOptions & { systemAudio: "include" } = { video: true, audio, systemAudio: "include" };
+  const stream = await navigator.mediaDevices.getDisplayMedia(options);
+  for (const track of stream.getVideoTracks()) track.enabled = false;
+  if (stream.getAudioTracks().length === 0) {
+    for (const track of stream.getTracks()) track.stop();
+    throw new Error("no audio shared: tick \"share system audio\" in the picker");
+  }
+  return stream;
 }
