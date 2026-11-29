@@ -4,10 +4,10 @@ import { prepareShader } from "@vgpu/wgsl/prepare";
 import { effect, frame, init, sampler, target, texture } from "vgpu/mock";
 import { Glow } from "../src/glow.ts";
 import { Agc, Ring } from "../src/signal.ts";
-import { drawSource } from "../src/wave.ts";
+import { BAR_FLOATS, MAX_BARS, terrainBars } from "../src/wave.ts";
 import { type FoldName, Clock, beat, defaultSliders, defaultToggles, seeded, uniforms } from "../src/fold.ts";
 import { FOLD_WGSL } from "../src/shader.ts";
-import { Bindings, PRESS_GAP_MS, type Sink, apply, parseLine, parseMessage } from "../src/midi.ts";
+import { Bindings, Controller, PRESS_GAP_MS, type Sink, apply, parseLine, parseMessage } from "../src/midi.ts";
 
 test("splitmix64 matches the reference output for seed 0", () => {
   assert.equal(seeded(0), 0xe220a8397b1dcdafn);
@@ -25,17 +25,19 @@ test("automatic gain lifts a quiet tone toward the target", () => {
   assert.ok(peak > 0.15 && peak <= 1, `peak ${peak}`);
 });
 
-test("a loud capture paints bars over the background", () => {
+test("a loud capture yields bars inside the picture, silence yields none", () => {
+  const [width, height] = [320, 180];
+  const bars = new Float32Array(MAX_BARS * BAR_FLOATS);
+  const options = { hue: 0, blur: 0, gate: 0, phase: 0 };
+  assert.equal(terrainBars(bars, width, height, new Ring(48_000), options), 0);
   const ring = new Ring(48_000);
   for (let at = 0; at < 48_000; at++) ring.push(Math.sin(at / 20));
-  const [width, height] = [320, 180];
-  const pixels = new Uint8Array(width * height * 4);
-  drawSource(pixels, width, height, ring, { hue: 0, blur: 0, gate: 0, phase: 0 });
-  const background = pixels.slice(0, 4).join();
-  const painted = new Set();
-  for (let at = 0; at < pixels.length; at += 4) painted.add(pixels.slice(at, at + 4).join());
-  painted.delete(background);
-  assert.ok(painted.size > 10);
+  const count = terrainBars(bars, width, height, ring, options);
+  assert.ok(count > 10);
+  for (let at = 0; at < count * BAR_FLOATS; at += BAR_FLOATS) {
+    const [, top, , barHeight] = bars.subarray(at, at + BAR_FLOATS);
+    assert.ok(top >= 0 && top + barHeight <= height);
+  }
 });
 
 test("the fold shader binds and draws every mapping", async () => {
@@ -47,7 +49,7 @@ test("the fold shader binds and draws every mapping", async () => {
     fold.set({ picture, picked: sampler(gpu) });
     const kinds: FoldName[] = ["tunnel", "rings"];
     for (const kind of kinds) {
-      const shape = { fold: kind, ringCount: 1.375, heart: 0, pump: 1, mirrors: defaultSliders().mirror };
+      const shape = { fold: kind, ringCount: 1.375, heart: 0, pump: 1, mirrors: defaultSliders().mirror, shimmer: defaultSliders().shimmer };
       fold.set({ u: uniforms({ size: [8, 8], canvas: [8, 8], clock: new Clock(), shape, toggles: defaultToggles() }) });
       fold.draw(output);
     }
@@ -64,7 +66,7 @@ test("the glow chain binds and draws, on and off", async () => {
     const fold = effect(gpu, prepareShader(FOLD_WGSL));
     const picture = texture(gpu, { kind: "2d", size: [8, 8], format: "rgba8unorm", usage: ["texture_binding", "copy_dst"] });
     const output = target(gpu, { size: [8, 8], format: "rgba8unorm" });
-    const shape = { fold: "tunnel" as const, ringCount: 1.375, heart: 0, pump: 1, mirrors: defaultSliders().mirror };
+    const shape = { fold: "tunnel" as const, ringCount: 1.375, heart: 0, pump: 1, mirrors: defaultSliders().mirror, shimmer: defaultSliders().shimmer };
     fold.set({ picture, picked: sampler(gpu), u: uniforms({ size: [8, 8], canvas: [8, 8], clock: new Clock(), shape, toggles: defaultToggles() }) });
     for (const strength of [0, defaultSliders().glow]) frame(gpu, (current) => glow.draw(current, output, fold, strength));
     assert.deepEqual(glow.far[1].size, [2, 2]);
@@ -100,6 +102,24 @@ test("midi.conf lines survive a save and reload", () => {
     ],
   );
   assert.equal(parseLine("cc 5 = nonsense"), null);
+});
+
+test("a controller's lights go to the destination sharing its source's name", () => {
+  const sent: [string, number[]][] = [];
+  let receive: (bytes: number[], origin: string) => void = () => {};
+  const controller = new Controller({
+    sources: () => ["LCXL3 1 MIDI Out", "TRAKTOR X1 MK3"],
+    destinations: () => ["TRAKTOR X1 MK3", "LCXL3 1 MIDI In"],
+    listen: (handler) => (receive = handler),
+    send: (destination, bytes) => {
+      sent.push([destination, bytes]);
+      return true;
+    },
+  });
+  receive([CONTROL_CHANGE, 5, PRESSED], "LCXL3 1 MIDI Out");
+  assert.deepEqual(controller.next(), { kind: "cc", channel: 0, control: 5, value: PRESSED });
+  assert.ok(controller.send({ kind: "note", channel: 0, control: 41 }, "lit", 0));
+  assert.equal(sent[0][0], "LCXL3 1 MIDI In");
 });
 
 test("a latch pad flips once per press, ignoring its release", () => {

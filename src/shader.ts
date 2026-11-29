@@ -1,6 +1,20 @@
 // The fold as a WGSL fragment effect.
 export const FOLD_WGSL = /* wgsl */ `
 const tau = 6.28318530718;
+const luma = vec3f(0.2126, 0.7152, 0.0722);
+// Foil only on the drawn terrain: below the low edge the background stays matte.
+const foil_low = 0.06;
+const foil_high = 0.45;
+const foil_tint = 0.35;
+const sweep_axis = vec2f(0.72, 0.52);
+const sweep_span = 2.4;
+const band_width = 0.36;
+const glint_width = 0.085;
+const band_gain = 0.14;
+const glint_gain = 0.1;
+const sparkle_gain = 0.35;
+const sparkle_sharpness = 24.0;
+const kick_flash = 1.5;
 
 struct Uniforms {
   size: vec2f,
@@ -16,6 +30,8 @@ struct Uniforms {
   ring_shift: f32,
   fold_kind: f32,
   continuous: f32,
+  shimmer: f32,
+  sweep_phase: f32,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -74,8 +90,38 @@ fn sample_at(p: vec2f) -> vec4f {
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
-  if (u.fold_kind > 0.5) { return folded(vec2f(uv.x, 1.0 - uv.y) * u.size); }
-  return textureSampleLevel(picture, picked, uv, 0.0);
+  var base = textureSampleLevel(picture, picked, uv, 0.0);
+  if (u.fold_kind > 0.5) { base = folded(vec2f(uv.x, 1.0 - uv.y) * u.size); }
+  if (u.shimmer <= 0.0) { return base; }
+  return vec4f(sheen(base.rgb, uv), 1.0);
+}
+
+// Broad pearlescence, as on a holographic foil card: a cosine palette walked by position and time.
+fn pearl(phase: f32) -> vec3f {
+  return vec3f(0.55, 0.52, 0.64) + vec3f(0.43, 0.40, 0.34) * cos(tau * (phase + vec3f(0.05, 0.38, 0.63)));
+}
+
+// Fixed per pixel, so the sparkle glints as the band passes rather than crawling like static.
+fn grain(pixel: vec2f) -> f32 {
+  let p = vec2u(abs(pixel));
+  var n = (p.x * 1597334677u) ^ (p.y * 3812015801u);
+  n = (n ^ (n >> 16u)) * 2246822519u;
+  return f32(n & 1023u) / 1023.0 - 0.5;
+}
+
+fn sheen(colour: vec3f, uv: vec2f) -> vec3f {
+  let foil = smoothstep(foil_low, foil_high, dot(colour, luma)) * u.shimmer;
+  let centred = uv - 0.5;
+  let travel = fract(u.sweep_phase) * sweep_span - sweep_span * 0.5;
+  let along = dot(centred, sweep_axis) + sin(uv.y * 4.0 + uv.x * 3.0) * 0.08 - travel;
+  let band = exp(-pow(along / band_width, 2.0));
+  let glint = exp(-pow(along / glint_width, 2.0));
+  let tint = pearl(dot(centred, vec2f(0.48, -0.32)) + length(centred) * 0.6 + u.sweep_phase);
+  let flash = 1.0 + u.heart * kick_flash;
+  let sparkle = pow(max(grain(uv * u.size) + 0.5, 0.0), sparkle_sharpness) * glint;
+  var lit = mix(colour, colour * tint * 1.4, foil * foil_tint);
+  lit += foil * flash * (tint * band * band_gain + (tint * 0.5 + 0.5) * glint * glint_gain + tint * sparkle * sparkle_gain);
+  return lit;
 }
 
 // p is bottom-up: the fold is not symmetric in y.

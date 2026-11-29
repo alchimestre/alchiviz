@@ -2,6 +2,7 @@
 // samples and the three band envelopes, so the newest samples are always one
 // contiguous slice.
 
+export const SAMPLE_RATE = 48_000;
 export const HISTORY_SECONDS = 2;
 
 const LOW_CUTOFF = 150;

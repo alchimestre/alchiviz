@@ -4,8 +4,8 @@ import * as Essentials from "@tweakpane/plugin-essentials";
 import type { ButtonGridApi } from "@tweakpane/plugin-essentials";
 import { type FoldName, type Parameter, type Sliders, FOLDS, PARAMETERS, tracks } from "./fold.ts";
 import { type MidiSession, type Sink, TARGET_COLUMNS, isContinuous, signatureLabel, targetName } from "./midi.ts";
-import type { Levels } from "./signal.ts";
-import { type Capture, SAMPLE_RATE, SYSTEM_AUDIO } from "./capture.ts";
+import { type Levels, SAMPLE_RATE } from "./signal.ts";
+import { type Capture, SYSTEM_AUDIO } from "./capture.ts";
 import { STAGES, knobAvailable, stageAvailable } from "./stages.ts";
 
 export type PanelState = Sink & { animated: Sliders; levels: Levels };

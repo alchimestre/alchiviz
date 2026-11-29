@@ -1,7 +1,6 @@
 // The recording device, switchable at runtime, feeding the sample ring.
-import { Agc, Ring } from "./signal.ts";
+import { Agc, Ring, SAMPLE_RATE } from "./signal.ts";
 
-export const SAMPLE_RATE = 48_000;
 const STALL_MS = 2000;
 const DEFAULT_DEVICE = "";
 export const SYSTEM_AUDIO = "system";

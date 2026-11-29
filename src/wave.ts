@@ -1,9 +1,9 @@
 // The frame the fold samples: the capture as nested depth layers, painted
-// through a heat ramp indexed by loudness, depth and column, rasterised into
-// an RGBA buffer.
+// through a heat ramp indexed by loudness, depth and column, as one rectangle
+// per bar for the GPU to fill.
 import { HISTORY_SECONDS, clamp, column, emptyColumn, smoothstep01, type Column, type Ring } from "./signal.ts";
 
-const BACKGROUND = [0x0b, 0x0b, 0x12];
+export const BACKGROUND = [0x0b, 0x0b, 0x12];
 const WHITE = [0xff, 0xff, 0xff];
 const HEAT_STOPS = [
   [0x12, 0x1b, 0x4a],
@@ -14,27 +14,28 @@ const HEAT_STOPS = [
 ];
 const COLUMNS = 240;
 const LAYERS = 26;
+// Per bar: left, top, width, height in pixels, then red, green, blue in 0..1 and one pad.
+export const BAR_FLOATS = 8;
+export const MAX_BARS = COLUMNS * LAYERS;
 // Baselines as a fraction of the height, top to bottom: the far layer sits highest.
 const FAR_BASELINE = 0.18;
 const NEAR_BASELINE = 0.88;
 const MAX_SOFTEN = 24;
 const NORMALISE_FLOOR = 0.08;
-const BYTES_PER_PIXEL = 4;
-const OPAQUE = 0xff;
+const CHANNEL_MAX = 0xff;
 const COLUMN_KEYS: readonly (keyof Column)[] = ["peak", "body", "low", "mid", "high"];
 
-// Paints the terrain into `pixels` (RGBA, `width` x `height`, row 0 at the top).
-export function drawSource(
-  pixels: Uint8Array,
+// Fills `bars` far layer first, so the near ones cover them; returns how many it wrote.
+// Rows run from the top, in pixels of a `width` x `height` picture.
+export function terrainBars(
+  bars: Float32Array,
   width: number,
   height: number,
   ring: Ring,
   { hue, blur, gate, phase }: { hue: number; blur: number; gate: number; phase: number },
-): void {
-  fillRect(pixels, width, height, 0, 0, width, height, BACKGROUND);
+): number {
   const stats = prepare(ring, blur, gate);
-
-  // Far layers first, so the near ones cover them.
+  let count = 0;
   for (let layer = 0; layer < LAYERS; layer++) {
     const depth = layer / (LAYERS - 1);
     const scale = 0.55 + 0.45 * depth;
@@ -53,10 +54,19 @@ export function drawSource(
       const left = inset + barWidth * index + wander;
       const loudness = Math.min(1, stat.peak * 0.85 + stat.high * 0.5);
       const sweep = index / COLUMNS;
-      const shade = hueShift(heat(mod(loudness * 0.7 + depth * 0.2 + sweep * 0.45, 1)), hue);
-      fillRect(pixels, width, height, left, baseline - barHeight, barWidth, barHeight, multiply(shade, dim));
+      const [red, green, blue] = multiply(hueShift(heat(mod(loudness * 0.7 + depth * 0.2 + sweep * 0.45, 1)), hue), dim);
+      const at = count * BAR_FLOATS;
+      bars[at] = left;
+      bars[at + 1] = baseline - barHeight;
+      bars[at + 2] = barWidth;
+      bars[at + 3] = barHeight;
+      bars[at + 4] = red / CHANNEL_MAX;
+      bars[at + 5] = green / CHANNEL_MAX;
+      bars[at + 6] = blue / CHANNEL_MAX;
+      count++;
     }
   }
+  return count;
 }
 
 function prepare(ring: Ring, blur: number, gate: number): Column[] {
@@ -66,33 +76,6 @@ function prepare(ring: Ring, blur: number, gate: number): Column[] {
   normalise(stats);
   compress(stats, gate);
   return stats;
-}
-
-// Pixel centres inside the rect, the way the GPU rasterises a quad.
-function fillRect(
-  pixels: Uint8Array,
-  width: number,
-  height: number,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  [red, green, blue]: number[],
-): void {
-  const left = clamp(Math.ceil(x - 0.5), 0, width);
-  const right = clamp(Math.ceil(x + w - 0.5), 0, width);
-  const top = clamp(Math.ceil(y - 0.5), 0, height);
-  const bottom = clamp(Math.ceil(y + h - 0.5), 0, height);
-  for (let row = top; row < bottom; row++) {
-    let at = (row * width + left) * BYTES_PER_PIXEL;
-    for (let pixel = left; pixel < right; pixel++) {
-      pixels[at] = red;
-      pixels[at + 1] = green;
-      pixels[at + 2] = blue;
-      pixels[at + 3] = OPAQUE;
-      at += BYTES_PER_PIXEL;
-    }
-  }
 }
 
 function fill(ring: Ring): Column[] {

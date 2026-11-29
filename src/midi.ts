@@ -10,6 +10,16 @@ export type Message = { kind: "cc" | "note"; channel: number; control: number; v
 export type Mode = "absolute" | "latch" | "toggle";
 export type Binding = { signature: Signature; target: string; mode: Mode; lastMs: number; lit: "lit" | "off" | null };
 export type Sink = { sliders: Sliders; intensity: number; wandering: Set<string>; toggles: Toggles; fold: FoldName; commands: Set<string> };
+// Where the bindings text is kept: localStorage in the browser, a file on the desktop.
+export type BindingStore = Pick<Storage, "getItem" | "setItem">;
+// The MIDI system underneath the controller: Web MIDI or a native library.
+export type MidiPorts = {
+  sources(): string[];
+  destinations(): string[];
+  listen(receive: (bytes: number[], origin: string) => void): void;
+  // Returns false when the destination is gone, so the light is retried rather than remembered.
+  send(destination: string, bytes: number[]): boolean;
+};
 
 export const PRESS_GAP_MS = 250;
 export const LIGHTS_SETTLE_MS = 120;
@@ -213,10 +223,10 @@ export class MidiSession {
   status: string | null = null;
   lightsDueMs = 0;
   controller: Controller | null;
-  storage: Storage;
+  storage: BindingStore;
   bindings: Bindings;
 
-  constructor(controller: Controller | null, storage: Storage) {
+  constructor(controller: Controller | null, storage: BindingStore) {
     this.controller = controller;
     this.storage = storage;
     this.bindings = Bindings.parse(storage.getItem(STORAGE_KEY) ?? "");
@@ -291,52 +301,36 @@ export class MidiSession {
   }
 }
 
-// Every MIDI source, listened to at once, and one output for the lights.
+// Every MIDI source, listened to at once, and one destination for the lights.
 export class Controller {
   queue: { message: Message; origin: string }[] = [];
   recent: { control: number; value: number; atMs: number }[] = [];
   origin: string | null = null;
+  destination: string | null = null;
   wanted: string | null = null;
   resolveTriedMs = -Infinity;
-  output: MIDIOutput | null = null;
-  access: MIDIAccess;
+  ports: MidiPorts;
 
-  constructor(access: MIDIAccess) {
-    this.access = access;
-    this.listen();
-    // A controller plugged in later starts sending without a reload.
-    access.addEventListener("statechange", () => this.listen());
-  }
-
-  get sources(): string[] {
-    return [...this.access.inputs.values()].map(portName);
-  }
-
-  get destination(): string | null {
-    return this.output && portName(this.output);
-  }
-
-  listen(): void {
-    for (const input of this.access.inputs.values()) {
-      input.onmidimessage = (event) => {
-        const message = event.data ? parseMessage([...event.data]) : null;
-        if (message) this.queue.push({ message, origin: portName(input) });
-      };
-    }
+  constructor(ports: MidiPorts) {
+    this.ports = ports;
+    ports.listen((bytes, origin) => {
+      const message = parseMessage(bytes);
+      if (message) this.queue.push({ message, origin });
+    });
   }
 
   next(): Message | null {
     const entry = this.queue.shift();
     if (!entry) return null;
     // A different device is playing: its pair takes the lights.
-    if (entry.origin !== this.origin) this.output = null;
+    if (entry.origin !== this.origin) this.destination = null;
     this.origin = entry.origin;
     return entry.message;
   }
 
   deviceName(): string {
     if (this.origin) return this.origin;
-    return this.sources.length ? "waiting for a message" : "no controller";
+    return this.ports.sources().length ? "waiting for a message" : "no controller";
   }
 
   // Whether a message is the controller repeating a light this app wrote.
@@ -349,41 +343,65 @@ export class Controller {
   prefer(name: string | null): void {
     if (name && name !== this.wanted) {
       this.wanted = name;
-      this.output = null;
+      this.destination = null;
     }
   }
 
   // Returns false when there is nowhere to send, so the caller does not remember a light it never set.
   send(signature: Signature, colour: "lit" | "off", nowMs: number): boolean {
-    if (this.output === null && nowMs - this.resolveTriedMs >= RESOLVE_RETRY_MS) {
+    if (this.destination === null && nowMs - this.resolveTriedMs >= RESOLVE_RETRY_MS) {
       this.resolveTriedMs = nowMs;
-      this.resolve();
+      this.destination = this.resolve();
     }
-    if (this.output === null) return false;
+    if (this.destination === null) return false;
     const status = signature.kind === "cc" ? CONTROL_CHANGE : NOTE_ON | (signature.channel ?? 0);
     const value = COLOUR_VALUE[colour];
-    this.output.send([status, signature.control, value]);
+    if (!this.ports.send(this.destination, [status, signature.control, value])) {
+      this.destination = null;
+      return false;
+    }
     this.recent = [...this.recent.slice(1 - RECENT_LIGHTS), { control: signature.control, value, atMs: nowMs }];
     return true;
   }
 
   // The named destination, else the one sharing the longest name prefix with the playing source.
-  resolve(): void {
-    const outputs = [...this.access.outputs.values()];
-    let best = outputs.find((output) => portName(output) === this.wanted) ?? null;
+  resolve(): string | null {
+    const names = this.ports.destinations();
+    if (this.wanted !== null && names.includes(this.wanted)) return this.wanted;
+    let best: string | null = null;
     let bestShared = MIN_SHARED_PREFIX;
-    const origins = this.origin ? [this.origin] : this.sources;
-    for (const output of best ? [] : outputs) {
-      for (const origin of origins) {
-        const shared = commonPrefix(origin, portName(output));
-        if (shared > bestShared) [bestShared, best] = [shared, output];
+    for (const name of names) {
+      for (const origin of this.origin ? [this.origin] : this.ports.sources()) {
+        const shared = commonPrefix(origin, name);
+        if (shared > bestShared) [bestShared, best] = [shared, name];
       }
     }
-    this.output = best;
+    return best;
   }
 }
 
-const portName = (port: MIDIPort) => port.name ?? port.id;
+export function webPorts(access: MIDIAccess): MidiPorts {
+  const portName = (port: MIDIPort) => port.name ?? port.id;
+  return {
+    sources: () => [...access.inputs.values()].map(portName),
+    destinations: () => [...access.outputs.values()].map(portName),
+    listen(receive) {
+      const attach = () => {
+        for (const input of access.inputs.values()) {
+          input.onmidimessage = (event) => event.data && receive([...event.data], portName(input));
+        }
+      };
+      attach();
+      // A controller plugged in later starts sending without a reload.
+      access.addEventListener("statechange", attach);
+    },
+    send(destination, bytes) {
+      const output = [...access.outputs.values()].find((candidate) => portName(candidate) === destination);
+      output?.send(bytes);
+      return output !== undefined;
+    },
+  };
+}
 
 function commonPrefix(left: string, right: string): number {
   let shared = 0;
