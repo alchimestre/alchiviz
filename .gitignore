@@ -4,3 +4,4 @@ zig-pkg/
 .tool-versions
 
 .truthiness/canonical.jsonl
+node/node_modules/
