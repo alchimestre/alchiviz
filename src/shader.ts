@@ -173,7 +173,7 @@ fn sample_at(p: vec2f) -> vec4f {
   var base = textureSampleLevel(picture, picked, uv, 0.0);
   let p = vec2f(uv.x, 1.0 - uv.y) * u.size;
   if (u.fold_kind > 0.5) { base = folded(p); }
-  if (i32(round(u.fold_kind)) == corridor_kind) { base = vec4f(glass(p, base.rgb), 1.0); }
+  if (i32(round(u.fold_kind)) == corridor_kind && u.shimmer > 0.0) { base = vec4f(glass(p, base.rgb), 1.0); }
   if (u.shimmer <= 0.0) { return base; }
   return vec4f(sheen(base.rgb, uv), 1.0);
 }
@@ -200,14 +200,14 @@ fn glass(p: vec2f, through: vec3f) -> vec3f {
   let along = (log(height / half_min) * u.ring_count - u.rush_phase) * glass_panes_per_ring;
   let pane = fract(vec2f(q.x / height * glass_lateral_panes, along));
   let bulge = (pane - 0.5) * 2.0;
-  let offset = bulge * glass_refraction_px * nearness;
+  let offset = bulge * glass_refraction_px * nearness * u.shimmer;
   let red = sample_at(p + offset * (1.0 + glass_dispersion)).r;
   let blue = sample_at(p + offset * (1.0 - glass_dispersion)).b;
-  let transmitted = vec3f(red, through.g, blue) * glass_tint;
+  let transmitted = vec3f(red, through.g, blue) * mix(vec3f(1.0), glass_tint, min(u.shimmer, 1.0));
   let mirrored = sample_at(vec2f(p.x, u.size.y - p.y) + offset).rgb;
-  let fresnel = pow(1.0 - nearness, glass_fresnel_power) * glass_reflection;
+  let fresnel = clamp(pow(1.0 - nearness, glass_fresnel_power) * glass_reflection * u.shimmer, 0.0, 1.0);
   let edge = min(min(pane.x, 1.0 - pane.x), min(pane.y, 1.0 - pane.y));
-  let seam = (1.0 - smoothstep(0.0, glass_seam_width, edge)) * glass_seam_gain * nearness;
+  let seam = (1.0 - smoothstep(0.0, glass_seam_width, edge)) * glass_seam_gain * nearness * u.shimmer;
   return mix(transmitted, mirrored, fresnel) + vec3f(seam);
 }
 
