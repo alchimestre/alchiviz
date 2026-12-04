@@ -13,7 +13,7 @@ const canvas = document.querySelector("canvas");
 if (!canvas) throw new Error("index.html has no canvas");
 const capture = new Capture();
 const state = createState();
-Object.assign(state.sliders, { speed: 0.81, window: 1.92, mirror: 8, gate: 0.96, kick: 0.77, glow: 0.35, shimmer: 0.43 });
+Object.assign(state.sliders, { speed: 0.81, window: 1.92, mirror: 8, gate: 0.96, kick: 0.77, shine: 0.43 });
 state.toggles.continuous = true;
 state.wandering = new Set(["speed", "window", "colour", "mirror", "gate"]);
 state.intensity = WEB_WANDER_INTENSITY;

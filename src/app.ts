@@ -5,7 +5,7 @@ import { Levels, SAMPLE_RATE, column, type Ring } from "./signal.ts";
 import { BACKGROUND, BAR_FLOATS, MAX_BARS, terrainBars } from "./wave.ts";
 import { Glow } from "./glow.ts";
 import {
-  type Sliders, Clock, DEFAULT_WANDER_INTENSITY, applyWander, beat, defaultSliders, defaultToggles, foldShape, mood, uniforms,
+  type Sliders, Clock, DEFAULT_WANDER_INTENSITY, GLOW_PER_SHINE, applyWander, beat, defaultSliders, defaultToggles, foldShape, mood, uniforms,
 } from "./fold.ts";
 import { FOLD_WGSL } from "./shader.ts";
 import type { Sink } from "./midi.ts";
@@ -105,7 +105,7 @@ export class Renderer {
     const { scale, shape } = foldShape(state);
     const canvas = state.base.map((side) => side * scale);
     this.fold.set({ picture, u: uniforms({ size: [width, height], canvas, clock: state.clock, shape, toggles: state.toggles }) });
-    this.glow.draw(frame, output, this.fold, state.animated.glow);
+    this.glow.draw(frame, output, this.fold, state.animated.shine * GLOW_PER_SHINE);
   }
 
   sized(width: number, height: number): Target {

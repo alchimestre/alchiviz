@@ -6,7 +6,7 @@ import { Glow } from "../src/glow.ts";
 import { Agc, Ring } from "../src/signal.ts";
 import { BAR_FLOATS, MAX_BARS, terrainBars } from "../src/wave.ts";
 import { Resampler } from "../desktop/capture.ts";
-import { type FoldName, Clock, FOLDS, beat, defaultSliders, defaultToggles, seeded, uniforms } from "../src/fold.ts";
+import { type FoldName, Clock, FOLDS, GLOW_PER_SHINE, beat, defaultSliders, defaultToggles, seeded, uniforms } from "../src/fold.ts";
 import { FOLD_WGSL } from "../src/shader.ts";
 import { Bindings, Controller, PRESS_GAP_MS, type Sink, apply, parseLine, parseMessage } from "../src/midi.ts";
 
@@ -59,7 +59,7 @@ test("the fold shader binds and draws every mapping", async () => {
     fold.set({ picture, picked: sampler(gpu) });
     const kinds = Object.keys(FOLDS) as FoldName[];
     for (const kind of kinds) {
-      const shape = { fold: kind, ringCount: 1.375, heart: 0, pump: 1, mirrors: defaultSliders().mirror, shimmer: defaultSliders().shimmer };
+      const shape = { fold: kind, ringCount: 1.375, heart: 0, pump: 1, mirrors: defaultSliders().mirror, shimmer: defaultSliders().shine };
       fold.set({ u: uniforms({ size: [8, 8], canvas: [8, 8], clock: new Clock(), shape, toggles: defaultToggles() }) });
       fold.draw(output);
     }
@@ -76,9 +76,9 @@ test("the glow chain binds and draws, on and off", async () => {
     const fold = effect(gpu, prepareShader(FOLD_WGSL));
     const picture = texture(gpu, { kind: "2d", size: [8, 8], format: "rgba8unorm", usage: ["texture_binding", "copy_dst"] });
     const output = target(gpu, { size: [8, 8], format: "rgba8unorm" });
-    const shape = { fold: "tunnel" as const, ringCount: 1.375, heart: 0, pump: 1, mirrors: defaultSliders().mirror, shimmer: defaultSliders().shimmer };
+    const shape = { fold: "tunnel" as const, ringCount: 1.375, heart: 0, pump: 1, mirrors: defaultSliders().mirror, shimmer: defaultSliders().shine };
     fold.set({ picture, picked: sampler(gpu), u: uniforms({ size: [8, 8], canvas: [8, 8], clock: new Clock(), shape, toggles: defaultToggles() }) });
-    for (const strength of [0, defaultSliders().glow]) frame(gpu, (current) => glow.draw(current, output, fold, strength));
+    for (const strength of [0, defaultSliders().shine * GLOW_PER_SHINE]) frame(gpu, (current) => glow.draw(current, output, fold, strength));
     assert.deepEqual(glow.far[1].size, [2, 2]);
     await gpu.settled();
   } finally {
