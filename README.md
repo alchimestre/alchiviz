@@ -25,7 +25,7 @@ npm run desktop
 | Flag | Effect |
 |---|---|
 | `--device <name>` | start on the first source whose name contains `<name>`, such as `system output` or `BlackHole` |
-| `--fold <law>` | starting fold: tunnel, rings, spiral, polygon, corridor, twin or ripple |
+| `--fold <law>` | starting fold: tunnel, rings, spiral, polygon, corridor or twin |
 | `--list-devices` | print recording devices and exit |
 | `--list-midi` | print MIDI inputs and exit |
 
@@ -67,7 +67,7 @@ flowchart LR
 | `h` | hide or show the panel |
 | **knobs** | speed, window, lanes, colour, mirror, gate, kick, shine (bloom around bright lines, holographic foil — rainbow stripes and a light band sweeping at the music's pace, pearl tint, sparkle, flashes on kicks — and the corridor's glass; 0 turns all three off) |
 | **wander** | ticked knobs drift on their own, as far as **intensity** allows; each row shows the knob's live value |
-| **stages** | pick a **fold**: tunnel, rings, spiral, polygon (hexagonal walls), corridor (glass floor and ceiling to a horizon), twin (two vortices) or ripple (wavy bands, no centre); switch fold, continuous lanes, spin, mirrors and kick |
+| **stages** | pick a **fold**: tunnel, rings, spiral, polygon (hexagonal walls), corridor (glass floor and ceiling to a horizon) or twin (two vortices); switch fold, continuous lanes, spin, mirrors and kick |
 | **midi** | per target: first button arms learn (move a knob or pad next), second flips latch/toggle, **clear** unbinds |
 
 MIDI bindings are kept in the browser's `localStorage` under `alchiviz.midi`.

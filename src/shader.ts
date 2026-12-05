@@ -68,7 +68,6 @@ fn law_map(q: vec2f, half_min: f32) -> vec3f {
     case 4: { return vec3f(polygon_map(q, half_min), 0.0); }
     case 5: { return vec3f(corridor_map(q, half_min), 0.0); }
     case 6: { return vec3f(twin_map(q, half_min), 0.0); }
-    case 7: { return vec3f(ripple_map(q, half_min), 0.0); }
     default: { return vec3f(tunnel_map(q, half_min), 0.0); }
   }
 }
@@ -118,15 +117,6 @@ fn twin_map(q: vec2f, half_min: f32) -> vec2f {
   let depth = log((length(to_a) + twin_epsilon_px) / (length(to_b) + twin_epsilon_px));
   let angle = atan2(to_a.x * to_b.y - to_a.y * to_b.x, dot(to_a, to_b));
   return vec2f(depth, angle);
-}
-
-const ripple_wavelength: f32 = 0.5;
-const ripple_amplitude: f32 = 0.15;
-const ripple_angle_scale: f32 = 1.5;
-fn ripple_map(q: vec2f, half_min: f32) -> vec2f {
-  let along = q.x / half_min;
-  let wave = ripple_amplitude * sin(tau * along / ripple_wavelength);
-  return vec2f(q.y / half_min + wave, along * ripple_angle_scale);
 }
 
 fn bend(p: vec2f) -> vec2f {
